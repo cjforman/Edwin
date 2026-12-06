@@ -254,14 +254,13 @@ parts print.
 
 Everything below is new code on a new path. A job with one material
 goes through `prepare`, `check`, `frame_parks` and the priming wall
-exactly as today. Names refer to the code at commit 79ee4b7. Another
-session was changing `toolchanger.py`, `timelapse.py` and `agent.py`
-that morning, uncommitted: the timelapse is to take its frame on a
-signal from the job (`global.frameAt`, set after the `M400` at the park)
-and no longer on the carriage's position, and a new
-`toolchanger.wall_first` moves the wall's G-code to the front of a layer
-where the slicer left it till last. Both bear on this plan and are
-taken up where they matter.
+exactly as today. The probes ran against commit 79ee4b7. While this was
+written another session committed 5dd0762: the timelapse now takes its
+frame on a signal from the job (`global.frameAt` goes up after the
+`M400` at the park, `global.frameLeft` follows after the stand) and no
+longer on the carriage's position, and a new `toolchanger.wall_first`
+moves the wall's G-code to the front of a layer where the slicer left it
+till last. Both bear on this plan and are taken up where they matter.
 
 ### What the probes showed
 
@@ -370,7 +369,9 @@ G29 S1                       the height map, cleared by the macros
 G1 Z<z> F1200                the bed back up to the layer
 G1 X341.5 F5000              out through the brush to the park
 M400
+set global.frameAt = ...     the signal: the head is at the park
 G4 P{global.frameDwell}      stand for the timelapse frame
+set global.frameLeft = ...   the signal: the stand is over
 G1 X280 F5000                back through the brush
 M106 S<last fan speed>       the fan, which nothing carried over
 ...slicer: travel to the tower, prime 1 mm, purge, then the part
@@ -388,7 +389,7 @@ M106 S<last fan speed>       the fan, which nothing carried over
 
 | | For | Against |
 |---|---|---|
-| Edwin's priming wall, one per tool | each wall is one material, so it cannot come apart; it is the method adopted on 2026-12-06, with the park at the back left | the slicer prints the walls last in a two-tool job (26 of 26), so every layer needs its G-code reordered. `wall_first`, being written now, does that for one tool and absolute E; it would have to learn a tool's run inside a layer, and each change would need a `G92 E0` after the macros |
+| Edwin's priming wall, one per tool | each wall is one material, so it cannot come apart; it is the method adopted on 2026-12-06, with the park at the back left | the slicer prints the walls last in a two-tool job (26 of 26), so every layer needs its G-code reordered. `wall_first` (commit 5dd0762, not yet printed) does that for one tool and absolute E; it would have to learn a tool's run inside a layer, and each change would need a `G92 E0` after the macros |
 | The brush alone: purge at its far end, wipe, go | no room taken on the bed | 150 to 300 mm from the brush to the part with a primed nozzle. `brush_tube` printed that way with one tool: threads on the plate and a bump, and the wall was adopted because it did better |
 | The slicer's wipe tower | the slicer sends each new tool there first, by design, and did 13 of 13 times; a one-tool layer starts on it as well | with a change every layer the tower is a TPU layer on a PLA layer on a TPU layer: it stands on the very bond under test. It is low and wide, and the flat bond measured above is ample for a 20 x 6 mm block that nothing pulls on, but that is likely, not seen |
 
@@ -416,11 +417,10 @@ Y123.1). So:
 - **A layer with a tool change** gets its frame there, as in the block
   above. The bed is brought back to the layer height first, so the
   picture matches every other frame. The frame is asked for the way
-  every park asks for it: at commit 79ee4b7 by the carriage coming
-  within 1 mm of the park with the bed not down at SafeZ, which this
-  block satisfies as written; with the signal now being built, by the
-  same `global.frameAt` lines after the `M400`. `timelapse.py` needs no
-  change either way. The layer change of such a layer gets no park.
+  every park asks for it since 5dd0762: the job raises `global.frameAt`
+  after the `M400` and sets `global.frameLeft` after the stand
+  (`toolchanger.frame_signal_code`, `frame_left_code`). `timelapse.py`
+  needs no change. The layer change of such a layer gets no park.
 - **A layer with one tool** gets today's brush park at its layer change
   (`frame_parks`, unchanged), and then starts on the tower.
 
@@ -575,10 +575,8 @@ the firmware and slicer behaviour marked as from source, read at the
 3.5.4 and 2.9.2 tags by a research pass; the material sources marked as
 read, with the three key figures read a second time.
 
-The tests: `python -m pytest tests -q` on a clean copy of commit 79ee4b7
-gives 79 passed. In the working folder as it stood that morning 11 fail,
-all in the park and timelapse code the other session had half changed;
-this plan adds one file, this one.
+The tests: `python -m pytest tests -q` gives 98 passed at commit 5dd0762
+with this file added. This plan adds one file, this one.
 
 Not checked: anything on the printer. That the Duet's files match the
 archive. That T1 clears the brush and the parks. `M568 P1 A1` on this
