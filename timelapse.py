@@ -20,26 +20,29 @@ get two frames per layer). The first poll takes a frame too.
 
 With ``--park`` (agent.py passes it when the job's G-code has the parks
 that toolchanger.frame_parks adds) the layer change is not the trigger:
-at each one the job sends the head out through the wire brush to the park
-beyond it (machine X319.6 Y123.1, off the +X edge of the bed), where it
-stands for 200 ms while it primes, and the pictures show the part without
-the head over it. A job with a priming wall parks at the back left instead
-(machine X-10 Y150; agent.py passes ``--park-at``). The frame is asked for as soon as the
-carriage is within ``--park-near`` mm of the park (1 by default: the
-camera exposes soon after it is asked, so 10 mm caught the head still
-arriving in a third of the frames), once per change of Z, and not while the bed is down at SafeZ (the
-start-up wipe goes to the same point). The Duet is polled ten times a
-second for its position, and the frame is asked for before anything else.
-The Jetson answers the capture request once it has the frame, and the
-Duet is asked at that moment where the head is. OUT_DIR/frames.jsonl gets
-one line a frame: "park_mm" and "park_mm_at_ack" (how far the head was
-from the park at the poll and at the Jetson's answer; the picture is
-exposed between the two), "parked_at_ack" (still within the distance),
-"ack_s" (the time between them) and "dwell_ms" (global.frameDwell).
-OUT_DIR/timelapse.log has what is printed.
+at each one the job sends the head to a park out of the picture (the back
+left for a job with a priming wall, beyond the wire brush for one without)
+and stands there, and the pictures show the part without the head over it.
+The job itself says when the head has arrived: after the ``M400`` at the
+park it adds one to the Duet's ``global.frameAt``, and after the stand it
+sets ``global.frameLeft`` to the same number. The Duet's globals are polled
+ten times a second, and the frame is asked for, before anything else, when
+``frameAt`` has gone up. The Jetson answers the capture request once it has
+the frame, and the globals are read again at that moment: if ``frameLeft``
+is still behind, the head had not been released and the picture cannot show
+it anywhere but at the park. OUT_DIR/frames.jsonl gets one line a frame:
+"park" (the count), "parked_at_ack" (true: still held at the park when the
+Jetson had the picture; false: released before the Jetson answered, so the
+picture is very likely good but not certain), "ack_s" (from the poll that
+saw the signal to the Jetson's answer), "dwell_ms" (global.frameDwell) and
+"missed" when a signal went by between two polls. OUT_DIR/timelapse.log
+has what is printed.
 
-``--park-near 0`` is the older rule: a frame only once the carriage
-stands at the park itself (no move under way), polled four times a second.
+The carriage's position is not the trigger (it was until 2026-12-06). On
+teeth_collars the Duet reported the park's coordinates in
+``move.axes[].machinePosition`` on 15 of 138 layers while the head was
+still at the print, and those frames show the head over the part.
+RepRapFirmware 3.5 refreshes that field at most every 200 ms during a move.
 
 A missed frame (the Jetson pushes frames round-robin to every connected
 puller, including a client that died without closing, for some twenty
@@ -50,7 +53,6 @@ minutes) is retried once.
 import argparse
 import glob
 import json
-import math
 import os
 import time
 
@@ -123,27 +125,26 @@ def z_of(axes):
     return next((a.get("userPosition") for a in axes if a and a.get("letter") == "Z"), None)
 
 
-PARK_POLL = 0.25  # s between polls with --park: the head stands at the park only for the dwell
-PARK_NEAR_POLL = 0.1  # s between polls with --park-near: the head only passes through
+PARK_POLL = 0.1  # s between polls with --park: the head stands at the park only for the dwell
 
 
-def park_distance(axes, park=toolchanger.FRAME_PARK):
-    """How far the carriage is from the timelapse park in machine X and Y (mm); None when the Duet does not say."""
-    pos = {a.get("letter"): a.get("machinePosition") for a in axes if a}
-    if pos.get("X") is None or pos.get("Y") is None:
-        return None
-    return math.hypot(pos["X"] - park[0], pos["Y"] - park[1])
+def park_signal(globals_, last):
+    """(parks signalled since the last poll, the count to remember) from the Duet's globals.
 
-
-def parked(axes, park=toolchanger.FRAME_PARK, tol=0.5):
-    """True when the carriage is at the timelapse park (machine X and Y within `tol` mm)."""
-    pos = {a.get("letter"): a.get("machinePosition") for a in axes if a}
-    return all(pos.get(k) is not None and abs(pos[k] - v) <= tol for k, v in zip("XY", park))
-
-
-def standing(current_move):
-    """True when no move is under way (move.currentMove.requestedSpeed is 0), or the Duet does not say."""
-    return not (current_move or {}).get("requestedSpeed")
+    The job adds one to global.frameAt each time the head has arrived at
+    the park (toolchanger.frame_parks, after its M400). ``last`` is the
+    count at the poll before, None at the first poll: whatever the global
+    holds then is left over from an earlier job and sets nothing off, and a
+    global that does not exist yet counts as 0, so the job's first park is
+    seen. A count that has gone down (a new job set it to 0) is taken as it
+    is.
+    """
+    at = (globals_ or {}).get(toolchanger.FRAME_AT_GLOBAL)
+    if at is None:
+        return 0, (0 if last is None else last)
+    if last is None:
+        return 0, at
+    return max(at - last, 0), at
 
 
 def grab_with_retry(cam, led=None, attempts=2, **kw):
@@ -157,28 +158,23 @@ def grab_with_retry(cam, led=None, attempts=2, **kw):
     raise err
 
 
-def park_shot(cam, led, d, t_poll, near=None, park=toolchanger.FRAME_PARK):
-    """The frame for a park, asked for at once, and how it went.
+def park_shot(cam, led, d, t_poll, count):
+    """The frame for park number ``count``, asked for at once, and how it went.
 
     Returns {"frame": (name, image) or None, "error", "ack_s": seconds from
-    the poll that found the head parked to the Jetson's answer that it has
-    the frame, "parked_at_ack": whether the Duet still had the head at the
-    park at that answer (None when it could not be asked)}. With `near`
-    (mm) "at the park" means within that distance of it, moving or not, and
-    "park_mm_at_ack" is the distance at the Jetson's answer.
+    the poll that saw the job's signal to the Jetson's answer that it has
+    the frame, "parked_at_ack": True when the job had not yet released the
+    head from this park at that answer (global.frameLeft still behind
+    ``count``), so the picture was taken with the head at the park; False
+    when it had; None when the Duet could not be asked or does not say}.
     """
-    shot = {"frame": None, "error": None, "ack_s": None, "parked_at_ack": None, "park_mm_at_ack": None}
+    shot = {"frame": None, "error": None, "ack_s": None, "parked_at_ack": None}
 
     def on_ack():
         shot["ack_s"] = round(time.time() - t_poll, 2)
         try:
-            axes = d.model("move.axes", "d99vn")
-            if near:
-                dist = park_distance(axes, park)
-                shot["park_mm_at_ack"] = None if dist is None else round(dist, 1)
-                shot["parked_at_ack"] = dist is not None and dist <= near
-            else:
-                shot["parked_at_ack"] = parked(axes, park)
+            left = (d.model("global", "d99vn") or {}).get(toolchanger.FRAME_LEFT_GLOBAL)
+            shot["parked_at_ack"] = None if left is None else left < count
         except Exception:
             shot["parked_at_ack"] = None
 
@@ -201,17 +197,10 @@ def main():
                     help="seconds out of 'processing' after which to stop even if no layer was seen")
     ap.add_argument("--park", action="store_true",
                     help="the job parks the head at every layer change (toolchanger.frame_parks): "
-                         "take a frame each time it stands there, not on the layer change itself")
-    ap.add_argument("--park-at", metavar="X,Y", default=None,
-                    help="with --park: the park's machine X and Y, when it is not the brush park "
-                         f"(X{toolchanger.FRAME_PARK[0]:g} Y{toolchanger.FRAME_PARK[1]:g})")
-    ap.add_argument("--park-near", type=float, default=toolchanger.FRAME_SHOT_NEAR, metavar="MM",
-                    help="with --park: take the frame as soon as the head is within MM of the park, moving or "
-                         "not, once per change of Z (for a short or zero dwell); 0: only once it stands there")
+                         "take a frame each time the job says the head has arrived there (global.frameAt), "
+                         "not on the layer change itself")
     a = ap.parse_args()
-    near = a.park_near if a.park and a.park_near > 0 else None
-    park_at = tuple(float(v) for v in a.park_at.split(",")) if a.park_at else toolchanger.FRAME_PARK
-    poll = min(a.poll, PARK_NEAR_POLL if near else PARK_POLL) if a.park else a.poll
+    poll = min(a.poll, PARK_POLL) if a.park else a.poll
     frames = os.path.join(a.out, "frames")
     os.makedirs(frames, exist_ok=True)
 
@@ -233,42 +222,29 @@ def main():
     if led:
         cam.light({"off": True})  # lit only around each shot, from here on
     last_layer, last_z, seq, failures, idle_since = None, None, next_seq(frames), 0, None
-    job, heaters, seen, was_parked = {}, [], False, False
-    status, status_at, dist, shot_z, safe_z = None, 0.0, None, None, None
-    if near:
-        try:  # the start-up wipe goes to the park too, with the bed down at SafeZ: no frame then
-            safe_z = (d.model("global", "d99vn") or {}).get("SafeZ")
-        except Exception as e:
-            say("could not read global.SafeZ:", e)
+    job, heaters, seen = {}, [], False
+    status, status_at, z, last_at, arrived = None, 0.0, None, None, 0
     if seq:
         say(f"continuing after {seq} existing frames")
     if a.park:
-        say(f"a frame each time the head {f'comes within {near:g} mm of' if near else 'stands at'} "
-            f"machine X{park_at[0]:g} "
-            f"Y{park_at[1]:g}; polling every {poll:g} s; the ring is "
+        say(f"a frame each time the job says the head has arrived at the park "
+            f"(global.{toolchanger.FRAME_AT_GLOBAL}); polling every {poll:g} s; the ring is "
             f"{'flashed for each frame' if led else 'not used'}")
     try:
         while True:
             t_poll = time.time()
             try:
-                if not near or status is None or t_poll - status_at >= 1.0:  # near: the position comes first
+                if a.park:  # the job's signal comes first; the status is asked once a second
+                    arrived, last_at = park_signal(d.model("global", "d99vn"), last_at)
+                if not a.park or status is None or t_poll - status_at >= 1.0:
                     status, status_at = d.model("state.status", ""), t_poll
-                axes = d.model("move.axes", "d99vn")
-                z = z_of(axes)
+                if not a.park:
+                    z = z_of(d.model("move.axes", "d99vn"))
                 processing = status == "processing"
                 seen = seen or processing
                 idle_since = None if processing else (idle_since or time.time())
                 done = not processing and ((seen if a.park else last_z is not None)
                                            or time.time() - idle_since > a.idle_end)
-                # parked: at the park point and no longer moving (asked only once it is there)
-                if near:  # or near enough to the park, moving or not
-                    dist = park_distance(axes, park_at)
-                    zm = next((x.get("machinePosition") for x in axes if x and x.get("letter") == "Z"), None)
-                    bed_down = safe_z is not None and zm is not None and zm >= safe_z - 0.5
-                    at_park = processing and dist is not None and dist <= near and not bed_down
-                else:
-                    at_park = (a.park and processing and parked(axes, park_at)
-                               and standing(d.model("move.currentMove", "d99vn")))
                 if not a.park:  # the stamp's layer and temperatures
                     job = d.model("job", "d99vn")
                     heaters = d.model("heat.heaters", "d99vn")
@@ -290,13 +266,12 @@ def main():
                 continue
             shot, dwell = None, None
             if a.park:
-                # near: one frame a layer, so a print that passes near the park does not set it off
-                due, was_parked = at_park and not was_parked and not (near and z == shot_z), at_park
+                due = arrived > 0  # the job has said so, after its M400: never the carriage's position alone
                 if due and not done:
-                    shot_z = z
-                    shot = park_shot(cam, led, d, t_poll, near, park_at)  # first of all: the head is there only briefly
+                    shot = park_shot(cam, led, d, t_poll, last_at)  # first of all: the head is there only briefly
                 if due or done:
-                    try:  # the stamp's layer and temperatures, and the dwell in force
+                    try:  # the stamp's Z, layer and temperatures, and the dwell in force
+                        z = z_of(d.model("move.axes", "d99vn"))
                         job = d.model("job", "d99vn")
                         heaters = d.model("heat.heaters", "d99vn")
                         dwell = (d.model("global", "d99vn") or {}).get(toolchanger.FRAME_DWELL_GLOBAL)
@@ -324,16 +299,18 @@ def main():
                     record["error"] = str(e)[:200]
                     say(f"{where}: capture failed twice: {e}")
                 if shot:
-                    record.update(ack_s=shot["ack_s"], parked_at_ack=shot["parked_at_ack"], dwell_ms=dwell)
-                    still = {True: "yes", False: "NO", None: "unknown"}[shot["parked_at_ack"]]
-                    if near:
-                        record.update(park_mm=None if dist is None else round(dist, 1),
-                                      park_mm_at_ack=shot["park_mm_at_ack"])
-                        say(f"  the head was {record['park_mm']} mm from the park at that poll and "
-                            f"{shot['park_mm_at_ack']} mm at the Jetson's answer")
-                    say(f"  park frame {record.get('file')}: the Jetson had it {shot['ack_s']} s after the poll that "
-                        f"found the head parked; head still parked then: {still}; dwell "
+                    record.update(park=last_at, ack_s=shot["ack_s"], parked_at_ack=shot["parked_at_ack"],
+                                  dwell_ms=dwell)
+                    held = {True: "the head was still held at the park then, so it is not in the picture",
+                            False: "the head had been released by then: the picture is very likely good, not certain "
+                                   "(a longer dwell makes it certain)",
+                            None: "whether the head was still at the park then is not known"}[shot["parked_at_ack"]]
+                    say(f"  park {last_at}, frame {record.get('file')}: asked for when the job said the head had "
+                        f"arrived; the Jetson had it {shot['ack_s']} s later; {held}; dwell "
                         f"{dwell if dwell is not None else f'{toolchanger.FRAME_DWELL_MS} (the file default)'} ms")
+                    if arrived > 1:
+                        record["missed"] = arrived - 1
+                        say(f"  {arrived - 1} park(s) before this one went by between two polls: no frame of them")
                 with open(os.path.join(a.out, "frames.jsonl"), "a", encoding="utf-8") as f:
                     f.write(json.dumps(record) + "\n")
                 last_layer, last_z = layer, z

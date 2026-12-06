@@ -76,16 +76,28 @@ whichever the command wants); a path works too.
    running, no SymbolicTM session connected; camera 0 belongs to
    SymbolicTM). At every layer change the job sends the head out
    through the wire brush to a park beyond it, off the right-hand edge
-   of the bed, where it primes for a fifth of a second while the frame
+   of the bed, where it primes for 0.8 s while the frame
    is taken, and back through the brush, so the head is not in the
    pictures; the estimate includes that time. That is a job without a
    priming wall. Slicing an OpenSCAD or STL part adds one by default: a
    narrow wall beside the part, towards the back left, printed with it
    (say so when you show the build: it is in the pictures and the
-   filament). That job parks at the back left instead and the first
-   plastic after each park goes into the wall. `--no-prime-wall` leaves
-   it out. With `--timelapse` the print is not started if the timelapse
-   does not run. Edwin does not
+   filament). That job parks at the back left instead. `--no-prime-wall`
+   leaves it out. The owner's rule for a job with the wall: after every
+   park the first plastic lands on the wall, never on the part. Slicing
+   moves the wall's G-code to the start of any layer where the slicer
+   put it later, and both slicing and `print` refuse a file in which a
+   layer still starts off the wall, or one that cannot be put right (a
+   profile with relative extrusion, say), and a file sliced before
+   2026-12-06. When that happens, say what was refused and why, slice
+   again if the file is an old one, and otherwise stop: do not print it
+   with `--no-prime-wall` to get round the refusal unless the user asks
+   for a print without the wall. The frame is taken when the job itself
+   says the head has reached the park (`global.frameAt`), and each line
+   of `timelapse/frames.jsonl` says whether the head was still held
+   there when the picture was taken (`parked_at_ack`); after a print,
+   report how many frames say `false` or `null`. With `--timelapse` the
+   print is not started if the timelapse does not run. Edwin does not
    use the ring light: the room or flood light must be on for the
    pictures. Edwin homes the printer if it is not (refused with a tool
    on the carriage: say so and stop), pictures the bed and stops if it

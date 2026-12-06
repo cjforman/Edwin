@@ -248,18 +248,15 @@ class _Proc:
         return self.returncode
 
 
-def test_the_timelapse_command_gives_a_back_left_park_as_one_word(monkeypatch):
-    import timelapse
-    import toolchanger
+def test_the_timelapse_command_names_no_park_position(monkeypatch):
     seen = {}
     monkeypatch.setattr(agent.subprocess, "Popen", lambda cmd: seen.update(cmd=cmd) or _Proc(None))
-    agent.start_timelapse("host", "out", park=True, park_at=toolchanger.FRAME_BACK_PARK)
-    # "--park-at -10,150" as two words is read by argparse as an option and stops timelapse.py at once
-    assert "--park-at=-10,150" in seen["cmd"] and "--park-at" not in seen["cmd"]
-    agent.start_timelapse("host", "out", park=True, park_at=toolchanger.FRAME_PARK)
-    assert not any(c.startswith("--park-at") for c in seen["cmd"])       # the brush park is timelapse.py's own
-    assert timelapse.park_distance([{"letter": "X", "machinePosition": -10.0}, {"letter": "Y", "machinePosition": 153.0}],
-                                   toolchanger.FRAME_BACK_PARK) == 3.0
+    agent.start_timelapse("host", "out", park=True)
+    # the job says when the head has arrived (global.frameAt): timelapse.py is told nothing about where the park is
+    # ("--park-at -10,150" was once read by argparse as an option and stopped timelapse.py at once)
+    assert seen["cmd"][-3:] == ["host", "out", "--park"]
+    agent.start_timelapse("host", "out", park=False, view="v.json")
+    assert seen["cmd"][-4:] == ["host", "out", "--view", "v.json"]
 
 
 def test_print_job_does_not_start_a_print_whose_timelapse_has_stopped(fake, sample, monkeypatch, tmp_path):
@@ -276,3 +273,24 @@ def test_print_job_does_not_start_a_print_whose_timelapse_has_stopped(fake, samp
     monkeypatch.setattr(agent, "start_timelapse", lambda *a, **k: _Proc(0))
     agent.print_job(client(fake), sample, 2, "auto", "size", True, str(tmp_path / "tl"), 0, job=str(tmp_path))
     assert any(g.startswith("M32") for g in fake.gcode_log)
+
+
+def test_print_job_sets_the_park_counters_to_zero_before_the_print(fake, monkeypatch, tmp_path):
+    from test_frame_parks import SLICED
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    monkeypatch.setattr(duet_usb, "find_port", lambda: None)
+    monkeypatch.setattr(agent, "watch", lambda d, poll=3.0: "idle")
+    monkeypatch.setattr(agent, "bed_check", lambda job, skip=False, view=None: {"clear": True})
+    monkeypatch.setattr(agent, "timelapse_running", lambda proc, wait=4.0: True)
+    started = {}
+    monkeypatch.setattr(agent, "start_timelapse",
+                        lambda host, out, park=False, view=None: started.update(park=park, at=dict(fake.globals))
+                        or _Proc(None))
+    p = tmp_path / "widget.T2.gcode"
+    p.write_text(SLICED, newline="\n")              # a sliced file: the parks, and their signal, are added to it
+    fake.globals.update(frameAt=17.0, frameLeft=17.0)   # left on the Duet by the job before
+    agent.print_job(client(fake), str(p), 2, "auto", "size", True, str(tmp_path / "tl"), 0, job=str(tmp_path))
+    start = next(i for i, g in enumerate(fake.gcode_log) if g.startswith("M32"))
+    assert {"set global.frameAt = 0", "set global.frameLeft = 0"} <= set(fake.gcode_log[:start])
+    # the timelapse is told the job signals its parks, and finds both counters at 0 when it starts
+    assert started["park"] and started["at"]["frameAt"] == 0 and started["at"]["frameLeft"] == 0

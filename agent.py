@@ -153,7 +153,12 @@ def slice_model(model, inis, tool, center=None, overrides=None, job=None, wall=T
     if mark:
         text = text.rstrip("\n") + "\n" + mark + "\n"
         with open(out, "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
+            f.write(text)    # marked before anything can refuse it: a file refused here is refused again at a print
+        fixed = wall_first(text, out)
+        if fixed != text:
+            text = fixed
+            with open(out, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
     if tool not in toolchanger.FRAME_PARK_TOOLS:
         log(NO_PARKS_FOR_TOOL.format(tool=tool))
         return out
@@ -161,6 +166,10 @@ def slice_model(model, inis, tool, center=None, overrides=None, job=None, wall=T
     if parked != text:
         with open(out, "w", encoding="utf-8", newline="\n") as f:
             f.write(parked)
+    off_wall = toolchanger.prime_wall_first(parked)
+    if off_wall and off_wall[0]:    # the owner's rule: after every park the first plastic lands on the wall
+        raise SystemExit(f"{out}: {len(off_wall[0])} of {off_wall[1]} layers do not put their first plastic on "
+                         f"the priming wall (layers {off_wall[0][:12]}); the file is not fit to print")
     at = toolchanger.frame_park_point(parked)
     if at:
         log(f"timelapse parks: {toolchanger.frame_park_count(parked)} (the head goes "
@@ -174,6 +183,21 @@ NO_PARKS_FOR_TOOL = ("no timelapse parks: the park point's clearance is known on
                      "the head will be in the frames")
 
 
+def wall_first(text, path):
+    """The sliced G-code with the priming wall first in every layer (toolchanger.wall_first), saying what was
+    moved; a file that cannot be put right is refused."""
+    before = toolchanger.prime_wall_first(text)
+    try:
+        new = toolchanger.wall_first(text)
+    except ValueError as e:
+        raise SystemExit(f"{path}: the priming wall cannot be put first in every layer: {e}")
+    if before and before[0]:
+        log(f"priming wall: the slicer left it till later on {len(before[0])} of {before[1]} layers "
+            f"(layers {before[0][:12]}{', ...' if len(before[0]) > 12 else ''}); its G-code is moved to the "
+            "start of those layers")
+    return new
+
+
 def prepared_gcode(path, tool, job=None):
     """Return (gcode_path, summary) of a file that passes toolchanger.check for
     ``tool``, rewriting the E3D profile's single-extruder output into the job
@@ -181,8 +205,11 @@ def prepared_gcode(path, tool, job=None):
     to a file that has none."""
     with open(path, encoding="utf-8") as f:
         text = f.read()
-    problems, summary = toolchanger.check(text, tool)
     changed = False
+    if toolchanger.prime_wall_of(text) and not toolchanger.frame_park_count(text):
+        fixed = wall_first(text, path)    # a walled file as the slicer left it: the wall goes first
+        text, changed = fixed, fixed != text
+    problems, summary = toolchanger.check(text, tool)
     if problems:
         try:
             text = toolchanger.prepare(text, tool)
@@ -204,10 +231,6 @@ def prepared_gcode(path, tool, job=None):
             log(f"added {summary['frame_parks']} timelapse parks")
         else:
             log("no timelapse parks: the file has no ;LAYER_CHANGE lines, so the head will be in the frames")
-    if summary.get("prime_wall_not_first"):
-        log(f"WARNING: {len(summary['prime_wall_not_first'])} of {summary['prime_wall_layers']} layers do not "
-            f"start on the priming wall (layers {summary['prime_wall_not_first'][:10]}): the prime after the "
-            "park lands on the part there")
     if summary.get("frame_park_over_print"):
         nx, ny = (toolchanger.FRAME_BACK_PARK_NOZZLE if summary.get("frame_park_at") == toolchanger.FRAME_BACK_PARK
                   else toolchanger.FRAME_PARK_NOZZLE)
@@ -303,17 +326,12 @@ def watch(d, poll=3.0, until_started=30.0, report_every=60.0, sleep=time.sleep):
         sleep(poll)
 
 
-def start_timelapse(host, out_dir, park=False, view=None, park_near=None, park_at=None):
-    """Run timelapse.py beside the print; with ``park`` it shoots when the head is parked (the job has frame
-    parks); ``view`` names camera settings other than cam1_print_view.json (the flood-light view);
-    ``park_near`` (mm) shoots as soon as the head is that near the park, moving or not; ``park_at`` is the
-    park's machine X and Y when the job does not use the brush park."""
-    at = tuple(park_at) if park and park_at else toolchanger.FRAME_PARK
+def start_timelapse(host, out_dir, park=False, view=None):
+    """Run timelapse.py beside the print; with ``park`` it shoots each time the job says the head has arrived
+    at its park (the job has frame parks, which signal through global.frameAt); ``view`` names camera settings
+    other than cam1_print_view.json (the flood-light view)."""
     cmd = ([sys.executable, os.path.join(HERE, "timelapse.py"), host, out_dir] + (["--park"] if park else [])
-           # one word, with "=": a value that starts with "-" (X-10) is otherwise read as an option
-           + ([f"--park-at={at[0]:g},{at[1]:g}"] if at != toolchanger.FRAME_PARK else [])
-           + (["--view", view] if view else [])
-           + (["--park-near", f"{park_near:g}"] if park and park_near is not None else []))
+           + (["--view", view] if view else []))
     log("timelapse: " + " ".join(cmd))
     return subprocess.Popen(cmd)
 
@@ -494,7 +512,7 @@ def job_outcome(final, p):
 
 
 def print_job(d, path, tool, port, verify, start, timelapse_dir=None, poll=3.0, job=None, bed_clear=False,
-              view=None, frame_dwell=None, park_near=None):
+              view=None, frame_dwell=None):
     path, summary = prepared_gcode(path, tool, job)
     log("checked: " + json.dumps(summary))
     st = ensure_homed(d) if start else d.status()
@@ -520,10 +538,13 @@ def print_job(d, path, tool, port, verify, start, timelapse_dir=None, poll=3.0, 
         raise SystemExit("preflight before start:\n  " + "\n  ".join(problems))
     if summary["frame_parks"]:
         set_frame_dwell(d, toolchanger.FRAME_DWELL_MS if frame_dwell is None else frame_dwell)
+        for counter in (toolchanger.FRAME_AT_GLOBAL, toolchanger.FRAME_LEFT_GLOBAL):   # the parks count up from 0
+            d.set_global(counter, 0)
+        log(f"timelapse park counters: global.{toolchanger.FRAME_AT_GLOBAL} and "
+            f"global.{toolchanger.FRAME_LEFT_GLOBAL} = 0 on the Duet")
     # the timelapse first: a print is not started when its timelapse does not run (objwall_tube, 2026-12-06,
     # printed unrecorded because timelapse.py had stopped on a bad option)
-    proc = (start_timelapse(d.host, timelapse_dir, park=bool(summary["frame_parks"]), view=view,
-                            park_near=park_near, park_at=summary.get("frame_park_at"))
+    proc = (start_timelapse(d.host, timelapse_dir, park=bool(summary["frame_parks"]), view=view)
             if timelapse_dir else None)
     if proc is not None and not timelapse_running(proc):
         raise SystemExit(f"the timelapse stopped as soon as it started (exit {proc.returncode}): not starting the "
@@ -594,9 +615,6 @@ def main(argv=None):
                     help="with --slice: leave out the priming wall, the narrow wall Edwin adds beside an OpenSCAD "
                          "or STL part to take the first plastic after every timelapse park; the job then parks "
                          "beyond the brush and primes there, not at the back left")
-    ap.add_argument("--park-near", type=float, metavar="MM",
-                    help="take the timelapse frame as soon as the head is this near the park, moving or not "
-                         f"(default {toolchanger.FRAME_SHOT_NEAR:g}); 0: only once it stands at the park")
     ap.add_argument("--poll", type=float, default=3.0)
     ap.add_argument("--yes", action="store_true", help="really start the print")
     ap.add_argument("--bed-clear", action="store_true",
@@ -645,9 +663,8 @@ def main(argv=None):
                 ap.error(f"frame-dwell takes milliseconds, not {a.target!r}")
             return 0
         if a.action == "watch":
-            park_at = job_frame_park(job, a.target, a.tool)
-            proc = (start_timelapse(a.host, timelapse_dir(a.timelapse, job), park=bool(park_at), view=a.view,
-                                    park_near=a.park_near, park_at=park_at)
+            proc = (start_timelapse(a.host, timelapse_dir(a.timelapse, job),
+                                    park=bool(job_frame_park(job, a.target, a.tool)), view=a.view)
                     if a.timelapse else None)
             try:
                 final = watch(d, poll=a.poll)
@@ -669,7 +686,7 @@ def main(argv=None):
             log("uploaded: " + json.dumps(up))
             return 0
         return print_job(d, path, a.tool, a.port, a.verify, a.yes, timelapse_dir(a.timelapse, job), a.poll, job,
-                         bed_clear=a.bed_clear, view=a.view, frame_dwell=a.frame_dwell, park_near=a.park_near)
+                         bed_clear=a.bed_clear, view=a.view, frame_dwell=a.frame_dwell)
 
 
 if __name__ == "__main__":

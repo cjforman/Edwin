@@ -1,4 +1,4 @@
-"""Unit tests for the timelapse's layer detection and frame naming (no camera, no printer)."""
+"""Unit tests for the timelapse: layer detection, frame naming, and the park signal (no camera, no printer)."""
 import os
 import sys
 
@@ -28,19 +28,18 @@ def _axes(x, y):
             {"letter": "Z", "machinePosition": 21.55, "userPosition": 16.15}, None]
 
 
-def test_parked_means_the_carriage_is_at_the_park_point():
-    assert timelapse.parked(_axes(319.6, 123.1))       # machine coordinates: beyond the brush
-    assert timelapse.parked(_axes(319.8, 123.4))       # within half a millimetre
-    assert not timelapse.parked(_axes(95.9, 77.7))     # printing
-    assert not timelapse.parked(_axes(319.6, 10.0))    # at the park's X only
-    assert not timelapse.parked(_axes(None, 123.1))
-    assert not timelapse.parked([])
-
-
-def test_standing_means_no_move_is_under_way():
-    assert timelapse.standing({"requestedSpeed": 0, "topSpeed": 0})
-    assert not timelapse.standing({"requestedSpeed": 166.7, "topSpeed": 150.0})
-    assert timelapse.standing(None) and timelapse.standing({})  # a Duet that does not say
+def test_the_park_signal_is_the_jobs_counter_going_up():
+    signal = timelapse.park_signal
+    assert signal({"frameAt": 5}, None) == (0, 5)       # the first poll: what an earlier job left sets nothing off
+    assert signal({"frameAt": 5}, 5) == (0, 5)          # printing: nothing
+    assert signal({"frameAt": 6}, 5) == (1, 6)          # the job has said the head is at the park
+    assert signal({"frameAt": 6}, 6) == (0, 6)          # once: no second frame while it stands there
+    assert signal({"frameAt": 8}, 6) == (2, 8)          # two parks between two polls: one frame, one missed
+    assert signal({"frameAt": 0}, 8) == (0, 0)          # a new job has set the counter back
+    assert signal({"frameAt": 1}, 0) == (1, 1)
+    # a Duet without the counter yet (the job's first park makes it): 0, so that first park is seen
+    assert signal({"SafeZ": 65.0}, None) == (0, 0) and signal({"frameAt": 1, "SafeZ": 65.0}, 0) == (1, 1)
+    assert signal(None, 3) == (0, 3) and signal({}, 3) == (0, 3)
 
 
 def test_frame_names_sort_in_sequence():
@@ -87,16 +86,25 @@ def test_next_seq_continues_after_existing_frames(tmp_path):
     assert timelapse.next_seq(str(tmp_path)) == 17
 
 
-def test_park_mode_takes_one_frame_each_time_the_head_stands_at_the_park(tmp_path, monkeypatch):
+AWAY, PARK = (95.9, 77.7), (-10.0, 150.0)   # machine X and Y: at the print, at the back-left park
+
+
+def _run_park_mode(tmp_path, monkeypatch, script, slow_at=None):
+    """timelapse.main() with --park against a scripted Duet and camera.
+
+    One row of ``script`` per poll: (status, global.frameAt, global.frameLeft, the carriage's machine X and Y);
+    a count of None is a Duet without that global. ``slow_at``: the capture asked for at that poll takes a
+    poll's time before the Jetson answers. Returns (the polls at which a picture was asked for, the object-model
+    keys asked for at each poll, the frame records, the log).
+    """
+    import json
+
     import numpy as np
 
-    AWAY, PARK = (95.9, 77.7), (319.6, 123.1)
-    # one row per poll: status, carriage, speed
-    script = [("processing", AWAY, 100.0), ("processing", PARK, 60.0),   # printing; arriving at the park
-              ("processing", PARK, 0), ("processing", PARK, 0),          # standing: one frame, not two
-              ("processing", AWAY, 100.0), ("processing", PARK, 0),      # next layer: a second frame
-              ("idle", AWAY, 0)]                                         # finished: the final frame
-    tick = [0]
+    tick, shots, asked = [0], [], []
+
+    def row():
+        return script[min(tick[0], len(script) - 1)]
 
     class FakeDuet:
         def __init__(self, host):
@@ -109,14 +117,14 @@ def test_park_mode_takes_one_frame_each_time_the_head_stands_at_the_park(tmp_pat
             pass
 
         def model(self, key, flags=""):
-            status, (x, y), speed = script[min(tick[0], len(script) - 1)]
-            return {"state.status": status, "move.axes": _axes(x, y), "move.currentMove": {"requestedSpeed": speed},
+            status, at, left, (x, y) = row()
+            asked.append((tick[0], key))
+            counters = {k: v for k, v in (("frameAt", at), ("frameLeft", left)) if v is not None}
+            return {"state.status": status, "move.axes": _axes(x, y), "move.currentMove": {"requestedSpeed": 0},
                     "job": {"layer": None}, "heat.heaters": [{"current": 60.0, "active": 60}],
-                    "global": {"frameDwell": 1500}}[key]
+                    "global": dict(counters, frameDwell=700, SafeZ=65.0)}[key]
 
     class FakeCam:
-        shots = []
-
         def __init__(self, **kw):
             pass
 
@@ -127,84 +135,10 @@ def test_park_mode_takes_one_frame_each_time_the_head_stands_at_the_park(tmp_pat
             pass
 
         def grab(self, led=None, on_ack=None):
-            FakeCam.shots.append(tick[0])
+            shots.append(tick[0])
             if on_ack:
-                if tick[0] == 5:
-                    tick[0] += 1    # the second capture is slow: the head has gone when the Jetson answers
-                on_ack()
-            return "f", np.zeros((120, 160, 3), np.uint8)
-
-        def close(self):
-            pass
-
-    monkeypatch.setattr(timelapse.duet, "Duet", FakeDuet)
-    monkeypatch.setattr(timelapse.jetson_cam, "JetsonCam", FakeCam)
-    monkeypatch.setattr(timelapse.time, "sleep", lambda s: tick.__setitem__(0, tick[0] + 1))
-    monkeypatch.setattr(sys, "argv", ["timelapse.py", "host", str(tmp_path), "--park", "--park-near", "0"])
-    timelapse.main()
-    assert FakeCam.shots == [2, 5, 7]   # the slow second capture took a tick of its own
-    names = sorted(p.name for p in (tmp_path / "frames").iterdir())
-    assert names == ["layer_0001_z016.15.jpg", "layer_0002_z016.15.jpg", "layer_9999_final.jpg"]
-    # one record a frame: was the head still parked when the Jetson had the picture, and the dwell in force
-    import json
-    records = [json.loads(ln) for ln in (tmp_path / "frames.jsonl").read_text().splitlines()]
-    assert [r["file"] for r in records] == names
-    assert [r.get("parked_at_ack") for r in records] == [True, False, None]
-    assert [r.get("dwell_ms") for r in records] == [1500, 1500, None]
-    assert "head still parked then: NO" in (tmp_path / "timelapse.log").read_text()
-
-
-def test_park_near_takes_the_frame_as_the_head_passes_once_a_layer(tmp_path, monkeypatch):
-    """--park-near: no stand is needed, the head only has to come within the distance, once per change of Z."""
-    import json
-
-    import numpy as np
-
-    AWAY, NEAR, PARK = (95.9, 77.7), (279.6, 123.1), (319.6, 123.1)   # NEAR is 40 mm from the park
-    script = [("processing", PARK, 65.0),                             # the start-up wipe, bed at SafeZ: no frame
-              ("processing", AWAY, 0.2), ("processing", NEAR, 0.4),   # printing; on the way out: the frame
-              ("processing", PARK, 0.4), ("processing", NEAR, 0.4),   # the turn and the way back: no second frame
-              ("processing", AWAY, 0.4), ("processing", NEAR, 0.4),   # the print itself passes near: no frame
-              ("processing", AWAY, 0.4), ("processing", NEAR, 0.6),   # next layer: a second frame
-              ("idle", AWAY, 0.6)]                                    # finished: the final frame
-    tick = [0]
-
-    def axes(x, y, z):
-        return [{"letter": "X", "machinePosition": x}, {"letter": "Y", "machinePosition": y},
-                {"letter": "Z", "machinePosition": z, "userPosition": z}]
-
-    class FakeDuet:
-        def __init__(self, host):
-            pass
-
-        def connect(self):
-            pass
-
-        def disconnect(self):
-            pass
-
-        def model(self, key, flags=""):
-            status, (x, y), z = script[min(tick[0], len(script) - 1)]
-            assert key != "move.currentMove"    # nobody asks whether it stands
-            return {"state.status": status, "move.axes": axes(x, y, z), "job": {"layer": None},
-                    "heat.heaters": [{"current": 60.0, "active": 60}],
-                    "global": {"frameDwell": 0, "SafeZ": 65.0}}[key]
-
-    class FakeCam:
-        shots = []
-
-        def __init__(self, **kw):
-            pass
-
-        def update(self, params):
-            return {"ok": True}
-
-        def light(self, led):
-            pass
-
-        def grab(self, led=None, on_ack=None):
-            FakeCam.shots.append(tick[0])
-            if on_ack:
+                if tick[0] == slow_at:
+                    tick[0] += 1    # a slow capture: the job has moved on when the Jetson answers
                 on_ack()
             return "f", np.zeros((120, 160, 3), np.uint8)
 
@@ -215,11 +149,52 @@ def test_park_near_takes_the_frame_as_the_head_passes_once_a_layer(tmp_path, mon
     monkeypatch.setattr(timelapse.jetson_cam, "JetsonCam", FakeCam)
     monkeypatch.setattr(timelapse.time, "sleep", lambda s: tick.__setitem__(0, tick[0] + 1))
     monkeypatch.setattr(timelapse.time, "time", lambda: float(tick[0]))   # a second a poll: the status is asked each time
-    monkeypatch.setattr(sys, "argv", ["timelapse.py", "host", str(tmp_path), "--park", "--park-near", "60"])
+    monkeypatch.setattr(sys, "argv", ["timelapse.py", "host", str(tmp_path), "--park"])
     timelapse.main()
-    assert FakeCam.shots == [2, 8, 9]
     records = [json.loads(ln) for ln in (tmp_path / "frames.jsonl").read_text().splitlines()]
-    assert [r.get("park_mm") for r in records] == [40.0, 40.0, None]
-    assert [r.get("park_mm_at_ack") for r in records] == [40.0, 40.0, None]
-    assert [r.get("parked_at_ack") for r in records] == [True, True, None]
-    assert [r.get("dwell_ms") for r in records] == [0, 0, None]
+    return shots, asked, records, (tmp_path / "timelapse.log").read_text()
+
+
+def test_park_mode_takes_a_frame_each_time_the_job_says_the_head_has_arrived(tmp_path, monkeypatch):
+    script = [("processing", 0, 0, AWAY),    # 0 printing
+              ("processing", 0, 0, PARK),    # 1 the Duet gives the park's coordinates; the job has not said so
+              ("processing", 1, 0, PARK),    # 2 the job says the head is there: a frame, the head held meanwhile
+              ("processing", 1, 1, AWAY),    # 3 the stand is over, printing
+              ("processing", 1, 1, PARK),    # 4 the park's coordinates again, and no signal: no frame
+              ("processing", 2, 1, PARK),    # 5 the second park: a frame, but the capture is slow ...
+              ("processing", 2, 2, AWAY),    # 6 ... and the job had released the head when the Jetson answered
+              ("processing", 4, 4, AWAY),    # 7 two parks went by between two polls: one frame, one missed
+              ("idle", 4, 4, AWAY)]          # 8 finished: the final frame
+    shots, asked, records, log = _run_park_mode(tmp_path, monkeypatch, script, slow_at=5)
+    assert shots == [2, 5, 7, 8]
+    names = sorted(p.name for p in (tmp_path / "frames").iterdir())
+    assert names == ["layer_0001_z016.15.jpg", "layer_0002_z016.15.jpg", "layer_0003_z016.15.jpg",
+                     "layer_9999_final.jpg"]
+    assert [r["file"] for r in records] == names
+    # one record a frame: which park, and was the head still held there when the Jetson had the picture
+    assert [r.get("park") for r in records] == [1, 2, 4, None]
+    assert [r.get("parked_at_ack") for r in records] == [True, False, False, None]
+    assert [r.get("missed") for r in records] == [None, None, 1, None]
+    assert [r.get("dwell_ms") for r in records] == [700, 700, 700, None]
+    assert "the head was still held at the park then" in log and "the head had been released by then" in log
+    assert "head still parked then" not in log    # the old flag, read from the carriage's position, is gone
+    # the carriage's position is not what sets a frame off: it is not even read until the job has signalled
+    assert sorted({t for t, key in asked if key == "move.axes"}) == [2, 6, 7, 8]
+    assert not any(key == "move.currentMove" for t, key in asked)
+
+
+def test_the_parks_coordinates_alone_never_set_a_frame_off(tmp_path, monkeypatch):
+    # teeth_collars, 2026-12-06: the Duet gave the park's coordinates while the head was still at the print,
+    # and 15 frames show the head over the part. Here it gives them all through the print, with no signal.
+    script = [("processing", None, None, PARK)] * 6 + [("idle", None, None, PARK)]
+    shots, asked, records, log = _run_park_mode(tmp_path, monkeypatch, script)
+    assert shots == [6]    # the final frame only
+    assert [r["file"] for r in records] == ["layer_9999_final.jpg"] and "park" not in records[0]
+
+
+def test_a_frame_whose_park_could_not_be_checked_says_so(tmp_path, monkeypatch):
+    # the job signals, but the Duet has no frameLeft to read back (a file made by hand): the record does not vouch
+    script = [("processing", 0, None, AWAY), ("processing", 1, None, PARK), ("idle", 1, None, AWAY)]
+    shots, asked, records, log = _run_park_mode(tmp_path, monkeypatch, script)
+    assert shots == [1, 2] and [r.get("parked_at_ack") for r in records] == [None, None]
+    assert "whether the head was still at the park then is not known" in log

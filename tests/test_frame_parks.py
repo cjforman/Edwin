@@ -53,6 +53,11 @@ PARK = "G53 G1 X319.6 Y123.1 F5000"         # out along X through the brush to i
 STAGE_BACK = "G53 G1 X258.1 Y123.1 F5000"   # and back through it
 PRIME_F = "F{36000 / max(exists(global.frameDwell) ? global.frameDwell : %d, 30)}" % toolchanger.FRAME_DWELL_MS
 DWELL = "G4 P{exists(global.frameDwell) ? global.frameDwell : %d}" % toolchanger.FRAME_DWELL_MS
+# the job's signal to timelapse.py: the head has arrived (after the M400), the stand is over
+AT = "set global.frameAt = global.frameAt + 1"
+LEFT = "set global.frameLeft = global.frameAt"
+MAKE = ["if !exists(global.frameAt)", "global frameAt = 0",     # the first park of a file makes the two counters
+        "if !exists(global.frameLeft)", "global frameLeft = 0"]
 
 
 def codes(text):
@@ -61,11 +66,32 @@ def codes(text):
 
 def test_a_park_follows_the_z_move_of_every_layer_change():
     out = codes(toolchanger.frame_parks(SLICED))
-    for z, travel in (("G1 Z.35 F10500", "G1 X136.231 Y36.546"), ("G1 Z.55 F10500", "G1 X150 Y45")):
+    for z, travel, make in (("G1 Z.35 F10500", "G1 X136.231 Y36.546", MAKE), ("G1 Z.55 F10500", "G1 X150 Y45", [])):
         i = out.index(z)
-        # stage, through the brush, stand for the frame, back through it, feed rate back, the slicer's own travel
-        assert out[i + 1:i + 8] == [STAGE, PARK, "M400", DWELL, STAGE_BACK, "G1 F10500", travel]
-    assert len(out) == len(codes(SLICED)) + 12  # nothing else added: the slicer had retracted and primes itself
+        # stage, through the brush, wait until it is there, say so, stand for the frame, say it is over, back
+        # through the brush, feed rate back, the slicer's own travel
+        want = [STAGE, PARK, "M400"] + make + [AT, DWELL, LEFT, STAGE_BACK, "G1 F10500", travel]
+        assert out[i + 1:i + 1 + len(want)] == want
+    assert len(out) == len(codes(SLICED)) + 20  # nothing else added: the slicer had retracted and primes itself
+
+
+def test_the_job_says_it_has_arrived_only_after_the_moves_are_done_and_before_it_leaves():
+    text = toolchanger.frame_parks(SLICED)
+    lines = text.splitlines()
+    for i, ln in enumerate(lines):
+        if ln == AT:    # the M400 is the last command before it: the signal cannot run ahead of the trip
+            before = [c for c in (b.split(";", 1)[0].strip() for b in lines[:i]) if c and c not in MAKE]
+            assert before[-1] == "M400"
+    assert text.count(AT) == text.count(LEFT) == toolchanger.frame_signal_count(text) == 2
+    assert text.index(AT) < text.index(DWELL) < text.index(LEFT)
+    # the lines that make the counters keep their indent, the body of the "if", through a USB upload (M28)
+    kept = duet.m28_lines(text)
+    assert "  global frameAt = 0" in kept and "  global frameLeft = 0" in kept
+    assert all(len(ln) < 200 for ln in kept)
+    # a file with parks that do not signal (sliced before the signal) is refused: its frames could not be timed
+    old = "\n".join(ln for ln in lines if "global" not in ln.split(";", 1)[0]) + "\n"
+    assert toolchanger.frame_park_count(old) == 2 and toolchanger.frame_signal_count(old) == 0
+    assert any("do not tell timelapse.py" in p for p in toolchanger.check(old, 2)[0])
 
 
 def test_parked_gcode_passes_the_checks_and_is_counted():
@@ -99,8 +125,9 @@ G1 X160 Y45 E1.5 F1800
     out = codes(toolchanger.frame_parks(text))
     i = out.index("G1 Z.55 F10500")
     # retract at the print, prime at the park (slowly: it is the stand), come back, print at once
-    assert out[i + 1:i + 9] == ["G1 E0.40000 F1200", STAGE, PARK, "G1 E1.00000 " + PRIME_F, STAGE_BACK,
-                                "G1 X155 Y45 F10000", "G1 F10500", "G1 X160 Y45 E1.5 F1800"]
+    want = (["G1 E0.40000 F1200", STAGE, PARK, "M400"] + MAKE + [AT, "G1 E1.00000 " + PRIME_F, "M400", LEFT,
+            STAGE_BACK, "G1 X155 Y45 F10000", "G1 F10500", "G1 X160 Y45 E1.5 F1800"])
+    assert out[i + 1:i + 1 + len(want)] == want
     assert toolchanger.check("\n".join(out), 2)[0] == []
 
 
@@ -115,8 +142,9 @@ G1 X160 Y46 E1.5 F1800
 """ + TAIL
     out = codes(toolchanger.frame_parks(text))
     i = out.index("G1 Z.55 F10500")
-    assert out[i + 1:i + 8] == ["G1 E0.40000 F1200", STAGE, PARK, "G1 E1.00000 " + PRIME_F, STAGE_BACK,
-                                "G1 F10500", "G1 X156 Y46"]      # no return to the old spot, no prime at the print
+    want = (["G1 E0.40000 F1200", STAGE, PARK, "M400"] + MAKE + [AT, "G1 E1.00000 " + PRIME_F, "M400", LEFT,
+            STAGE_BACK, "G1 F10500", "G1 X156 Y46"])             # no return to the old spot, no prime at the print
+    assert out[i + 1:i + 1 + len(want)] == want
     assert toolchanger.check("\n".join(out), 2)[0] == []
 
 
@@ -248,12 +276,14 @@ def test_a_job_with_a_priming_wall_parks_at_the_back_left_and_primes_on_the_wall
     assert summary["frame_park_at"] == toolchanger.FRAME_BACK_PARK == toolchanger.frame_park_point(out)
     assert summary["prime_wall_not_first"] == [] and summary["prime_wall_layers"] == 1
     kinds = [ln.split("timelapse:")[1].strip() for ln in out.splitlines() if "timelapse:" in ln]
-    # the slicer had retracted: straight to the park, a plain dwell, and nothing else from the park
-    assert kinds == ["park at the back left, out of the picture", "wait until it is there",
-                     "stand still for the frame", "the feed rate as it was"] * 2
+    # the slicer had retracted: straight to the park, the signal, a plain dwell, and nothing else from the park
+    one = ["park at the back left, out of the picture", "wait until it is there",
+           "the head is at the park: the frame can be taken", "stand still for the frame",
+           "the stand is over, the head leaves the park", "the feed rate as it was"]
+    assert kinds == one[:2] + ["the two counters the job signals with, made here if the Duet has none"] + one[2:] + one
     c = codes(out)
     i = c.index("G1 Z.55 F10500")
-    assert c[i + 1:i + 7] == [BACK, "M400", DWELL, "G1 F10500", "G1 X117 Y122.5", "G1 E.5 F1200"]
+    assert c[i + 1:i + 9] == [BACK, "M400", AT, DWELL, LEFT, "G1 F10500", "G1 X117 Y122.5", "G1 E.5 F1200"]
     assert STAGE not in c and PARK not in c
 
 
@@ -284,8 +314,10 @@ def test_at_the_back_left_the_park_retracts_and_primes_where_it_left_off_when_th
     assert src != WALL_SRC
     c = codes(toolchanger.frame_parks(src))
     i = c.index("G1 Z.55 F10500")
-    assert c[i + 1:i + 9] == ["G1 E1.90000 F1200", BACK, "M400", DWELL, "G1 X106 Y130.5 F10000",
-                              "G1 E2.50000 F1200", "G1 F10500", "G1 X117 Y122.5"]
+    assert c[i + 1:i + 11] == ["G1 E1.90000 F1200", BACK, "M400", AT, DWELL, LEFT, "G1 X106 Y130.5 F10000",
+                               "G1 E2.50000 F1200", "G1 F10500", "G1 X117 Y122.5"]
+    # the layer below ended on the wall, so that prime lands on the wall: the rule holds, nothing to move
+    assert toolchanger.prime_wall_first(src)[0] == [] and toolchanger.wall_first(src) == src
 
 
 def test_the_priming_wall_lies_towards_the_back_left_park_clear_of_the_part():

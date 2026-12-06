@@ -79,24 +79,37 @@ FRAME_PARK = (319.6, 123.1)         # T2's nozzle at X341.5 Y167.4: the far end 
 FRAME_PARK_TOOLS = (2,)
 FRAME_PARK_NOZZLE = (BRUSH_X[1], BRUSH_Y)   # where T2's nozzle is at the park, bed coordinates: off the bed
 FRAME_PARK_NEAR = 10.0              # mm: a print area that comes this close has the nozzle parked on or beside it
-# How near the park the carriage must be before timelapse.py asks for the frame.
-# 10 mm was too soon: on brush_tube (2026-12-05, 74 frames, a 0.5 s stand) the
-# head was out of place in 24 frames, by up to 67 pixels, every one of them
-# asked for 2 mm or more before it arrived; the 25 asked for within 2 mm are
-# all in place. The camera exposes soon after it is asked, not at its answer.
-FRAME_SHOT_NEAR = 1.0
+# How the job tells timelapse.py that the head is at the park. After the M400
+# at the park the job adds one to global.frameAt, and after the stand it sets
+# global.frameLeft to the same number; timelapse.py takes the frame when
+# frameAt goes up, and frameLeft tells it whether the head was still held
+# there when the Jetson had the picture. The carriage's position is not used:
+# on teeth_collars (2026-12-06) the Duet gave the park's coordinates in
+# move.axes[].machinePosition on 15 of 138 layers while the head was still at
+# the print, and those frames show the head over the part (RepRapFirmware 3.5
+# refreshes that field at most every 200 ms during a move). The first park of
+# a file makes the two globals if the Duet has none (a print started without
+# Edwin); agent.py sets both to 0 before a print.
+FRAME_AT_GLOBAL = "frameAt"
+FRAME_LEFT_GLOBAL = "frameLeft"
 # How long the head stands at the park, in milliseconds. The job reads it at
 # every park from the Duet's global.frameDwell when there is one, so it can be
 # changed while a print runs (agent.py HOST frame-dwell MS); the number written
 # into the file is what a print started without Edwin gets. Where the park
 # primes, the prime IS the stand: its feed rate is set so that it lasts that
 # long (frame_prime_code), and the head stands still for it. Where the slicer
-# had retracted itself and will prime at the print, the stand is a dwell
-# (frame_dwell_code). Why 200 (owner, 2026-12-05): on wall_tube the head was
-# in the same place in all ten frames at 200 ms, although it had left by the
-# Jetson's answer every time (0.24 to 0.42 s after the request): the camera
-# exposes inside the 200 ms. At a stand of 0 the head's place jittered.
-FRAME_DWELL_MS = 200
+# had retracted itself and will prime elsewhere, the stand is a dwell
+# (frame_dwell_code). Why 800: the stand starts when the head arrives; the
+# poll that sees the signal starts up to 0.19 s later (0.1 s between polls
+# and two requests), the Jetson has the picture 0.23 to 0.49 s after that
+# (138 frames of teeth_collars, median 0.33; 0.37 to 0.56 on brush_tube the
+# day before), and the globals are read back in some 0.05 s: 0.45 s as a
+# rule, 0.8 at the worst seen. With a stand of 800 ms nearly every frame's
+# record can say the head was still held at the park (on brush_tube, with
+# the same polling, 700 ms failed that test once in 45 and 800 did not).
+# The owner found 200 ms enough for the pictures; at 200 ms the head has
+# left before the Jetson answers and no record could vouch for its frame.
+FRAME_DWELL_MS = 800
 FRAME_DWELL_GLOBAL = "frameDwell"
 FRAME_PRIME_MIN_MS = 30             # the prime is never asked to be faster than this (0.6 mm in 30 ms is 20 mm/s)
 FRAME_FEED = 10000                  # mm/min: between the print and the staging point
@@ -116,10 +129,13 @@ FRAME_PARK_S = FRAME_DWELL_MS / 1000 + 3.5
 # layer, the profile's brim and the slicer's own retracts and travels, like
 # any second part on the plate. It lies on the line from the part towards the
 # park, lengthways, so the nozzle arrives along it, the way it is stiff, and
-# it stands on a foot wider than itself. PrusaSlicer prints it first in every
-# layer (seen, not promised: prime_wall_first checks each sliced file) and
-# retracts at the end of the layer before, so the park is a retracted trip
-# and a plain dwell, and the slicer's own prime lands on the wall.
+# it stands on a foot wider than itself. It is printed first in every layer:
+# PrusaSlicer mostly does that itself and wall_first moves the wall's G-code
+# to the start of the layers where it does not (teeth_collars, 2026-12-06: 15
+# of 138 layers had the first plastic after the park on the part). The layer
+# before ends with a retract, so the park is a retracted trip and a plain
+# dwell, and the slicer's own prime lands on the wall. prime_wall_first is
+# the test, and check refuses a file with a layer that starts off the wall.
 #
 # A job with the wall parks at the back left (FRAME_BACK_PARK, the park of
 # the first two prints on 2026-12-05), with the wall on that side of the part:
@@ -217,40 +233,386 @@ def prime_wall_of(text):
     return ((ox, oy), (ix, iy)), width
 
 
+def _on_wall(found):
+    """A test for "this point is on the priming wall" (its foot included), for the wall prime_wall_of found."""
+    ((ox, oy), (ix, iy)), width = found
+    length = math.hypot(ox - ix, oy - iy)
+    ux, uy = (ox - ix) / length, (oy - iy) / length    # along the wall, from its inner end
+    margin = PRIME_WALL_FOOT[0] + 0.5                   # the foot is a rectangle this much bigger all round
+    #                                                     (the part is PRIME_WALL_GAP away, four times as far)
+
+    def on_wall(px, py):
+        if px is None or py is None:
+            return False
+        along = (px - ix) * ux + (py - iy) * uy
+        across = (py - iy) * ux - (px - ix) * uy
+        return -margin <= along <= length + margin and abs(across) <= width / 2 + margin
+
+    return on_wall
+
+
 def prime_wall_first(text):
     """(layers whose first plastic is not on the priming wall, layers looked at), or None for a file without one.
 
-    The first layer is left out: it starts with the skirt, which is the prime
-    there. A layer counts from its ``;LAYER_CHANGE``.
+    The first plastic of a layer is the first move after its ``;LAYER_CHANGE``
+    that pushes filament out: an extruding move, or a prime made standing
+    still (the slicer's after a travel, or the park's own). It must be on the
+    wall. The first layer is left out: it starts with the skirt, which is the
+    prime there.
     """
     found = prime_wall_of(text)
     if not found:
         return None
-    ((ox, oy), (ix, iy)), width = found
-    reach = width / 2 + PRIME_WALL_FOOT[0] + 0.5
-    length2 = (ox - ix) ** 2 + (oy - iy) ** 2
-
-    def on_wall(px, py):
-        t = max(0.0, min(1.0, ((px - ix) * (ox - ix) + (py - iy) * (oy - iy)) / length2))
-        return math.hypot(px - (ix + t * (ox - ix)), py - (iy + t * (oy - iy))) <= reach
-
+    on_wall = _on_wall(found)
     bad, layer, waiting = [], 0, False
-    x = y = None
+    x = y = e = None
+    abs_e = True
     for line in text.splitlines():
         if line.startswith(";LAYER_CHANGE"):
             layer, waiting = layer + 1, True
             continue
         code = line.split(";", 1)[0].strip()
-        if not code or code.split()[0] not in ("G0", "G1", "G00", "G01"):
+        if not code:
             continue
-        w = _words(code[len(code.split()[0]):])
+        cmd = code.split()[0]
+        if cmd in ("M82", "M83"):
+            abs_e = cmd == "M82"
+            continue
+        if cmd not in ("G0", "G1", "G00", "G01", "G92"):
+            continue
+        w = _words(code[len(cmd):])
+        if cmd == "G92":
+            e = w.get("E", e)
+            continue
         x0, y0 = x, y
         x, y = w.get("X", x), w.get("Y", y)
-        if waiting and "E" in w and ("X" in w or "Y" in w) and x0 is not None and y0 is not None:
+        if "E" not in w:
+            continue
+        de = w["E"] if not abs_e else (w["E"] - e if e is not None else 0.0)
+        if abs_e:
+            e = w["E"]
+        if waiting and de > 0:
             waiting = False
             if layer > 1 and not (on_wall(x0, y0) and on_wall(x, y)):
                 bad.append(layer)
     return bad, max(layer - 1, 0)
+
+
+def _filament(text):
+    """(mm of filament laid down by extruding moves, how many of them) and the faults a re-ordered file must not have."""
+    total, moves, faults = 0.0, 0, []
+    e = None
+    abs_e, retracted, biggest = True, False, 0.0
+    for n, line in enumerate(text.splitlines(), 1):
+        code = line.split(";", 1)[0].strip()
+        if not code:
+            continue
+        cmd = code.split()[0]
+        if cmd in ("M82", "M83"):
+            abs_e = cmd == "M82"
+        if cmd not in ("G0", "G1", "G00", "G01", "G92"):
+            continue
+        w = _words(code[len(cmd):])
+        if cmd == "G92":
+            e = w.get("E", e)
+            continue
+        if "E" not in w:
+            continue
+        de = w["E"] if not abs_e else (w["E"] - e if e is not None else 0.0)
+        if abs_e:
+            e = w["E"]
+        if "X" in w or "Y" in w:
+            if de > 0:
+                total, moves = total + de, moves + 1
+                if retracted:
+                    faults.append(f"line {n}: extrudes while retracted")
+        elif de < 0:
+            retracted, biggest = True, max(biggest, -de)
+        elif de > 0:
+            retracted, biggest = False, max(biggest, de)
+    return total, moves, faults, biggest
+
+
+def _filament_by_height(text):
+    """{Z: mm of filament laid down by extruding moves at that height, to a micron}."""
+    per = {}
+    e = z = None
+    abs_e = abs_xy = True
+    for line in text.splitlines():
+        code = line.split(";", 1)[0].strip()
+        if not code:
+            continue
+        cmd = code.split()[0]
+        if cmd in ("M82", "M83"):
+            abs_e = cmd == "M82"
+        elif cmd in ("G90", "G91"):
+            abs_xy = cmd == "G90"
+        if cmd not in ("G0", "G1", "G00", "G01", "G92"):
+            continue
+        w = _words(code[len(cmd):])
+        if cmd == "G92":
+            e = w.get("E", e)
+            continue
+        if abs_xy:
+            z = w.get("Z", z)
+        if "E" not in w:
+            continue
+        de = w["E"] if not abs_e else (w["E"] - e if e is not None else 0.0)
+        if abs_e:
+            e = w["E"]
+        if de > 0 and ("X" in w or "Y" in w):
+            per[z] = per.get(z, 0.0) + de
+    return {z: round(v, 3) for z, v in per.items()}
+
+
+def wall_first(text):
+    """Return the G-code with the priming wall printed first in every layer after the first.
+
+    The owner's rule: after every park for a timelapse frame the first plastic
+    lands on the priming wall, never on the part. PrusaSlicer usually prints
+    the wall first, but not always: on teeth_collars (2026-12-06) it printed
+    the part first and the wall last on 15 of 138 layers (why at those
+    heights is not known), and on one of them, which started within
+    retract_before_travel of where the last had ended, it carried straight on
+    at the part without a retract. This puts that right in the file as sliced,
+    before the parks are added (frame_parks). A file without a wall, or with
+    parks in it already, comes back unchanged.
+
+    A layer's G-code, from the Z move after ``;LAYER_CHANGE`` to the next
+    ``;LAYER_CHANGE``, is cut at the slicer's retracts into blocks. The slicer
+    writes absolute E and ``G92 E0`` after every retract, so a block that
+    starts with a travel and a prime and ends with a retract does not depend on
+    what came before it and can be moved: the wall's blocks go to the front,
+    the rest keep their order. Three things are made good:
+
+    - a layer the slicer started without a retract gets one, before its Z
+      move, and the block that carried on from the layer below is given what
+      it took for granted: a travel to where the head was, a prime, the
+      slicer's count of filament (``G92 E``) and the feed rate;
+    - a block that was last in its layer and is moved keeps its retract: the
+      one the slicer wrote after the next ``;LAYER_CHANGE`` is moved with it,
+      or one is written where the slicer went on to the next layer without;
+    - a travel that leads a block gets the feed rate it ran at.
+
+    Z-hop (owner, 2026-12-06: the rule applies at the layer changes, where
+    the parks are, not at the hops inside a layer). The slicer lifts for a
+    travel and comes down again in absolute Z, so a block is still on its
+    own and is moved with its lift; the travel back to where the layer below
+    ended is lifted the same way.
+
+    ValueError when a layer that needs it cannot be put right: relative E or
+    relative moves, a retract without ``G92 E0``, plastic laid down off the
+    layer's height or while Z moves, a block that prints on the wall and the
+    part without a retract between. The result is checked: the same filament
+    in the same number of moves, the same filament at every height, nothing
+    extruded while retracted, and no layer left that starts off the wall.
+    """
+    found = prime_wall_of(text)
+    if not found or frame_park_count(text):
+        return text
+    on_wall = _on_wall(found)
+    lines = text.splitlines()
+    n = len(lines)
+    codes = [ln.split(";", 1)[0].strip() for ln in lines]
+    state, kind, words = [], [], []    # before each line: (x, y, e, retracted, feed, z); what the line is; its words
+    x = y = e = feed = zc = None
+    retracted, abs_xy, abs_e, relative_seen = False, True, True, False
+    r_len = r_feed = None
+    for code in codes:
+        state.append((x, y, e, retracted, feed, zc))
+        k, w = "", {}
+        if code:
+            cmd = code.split()[0]
+            w = _words(code[len(cmd):])
+            if cmd == "G90":
+                abs_xy = True
+            elif cmd == "G91":
+                abs_xy, k = False, "rel"
+            elif cmd == "M82":
+                abs_e = True
+            elif cmd == "M83":
+                abs_e, relative_seen, k = False, True, "rel"
+            elif cmd == "G92" and "E" in w:
+                e, k = w["E"], "g92"
+            elif cmd in ("G0", "G1", "G00", "G01"):
+                k = "move"
+                feed = w.get("F", feed)
+                moves = "X" in w or "Y" in w
+                if abs_xy:
+                    x, y, zc = w.get("X", x), w.get("Y", y), w.get("Z", zc)
+                if "Z" in w:
+                    k = "z"
+                if "E" in w:
+                    de = w["E"] if not abs_e else (w["E"] - e if e is not None else 0.0)
+                    if abs_e:
+                        e = w["E"]
+                    if moves:
+                        k = "extrude" if de > 0 else k
+                    elif "Z" not in w and de < 0:
+                        k, retracted = "retract", True
+                        if r_len is None:
+                            r_len, r_feed = -de, feed
+                    elif "Z" not in w and de > 0:
+                        k, retracted = "prime", False
+                elif moves and k != "z":
+                    k = "travel"
+        kind.append(k)
+        words.append(w)
+    state.append((x, y, e, retracted, feed, zc))
+
+    lc = [i for i, ln in enumerate(lines) if ln.startswith(";LAYER_CHANGE")]
+    extruding = [i for i in range(n) if kind[i] == "extrude"]
+    if len(lc) < 2 or not extruding:
+        return text
+    zs = [next((i for i in range(a, b) if kind[i] == "z"), None) for a, b in zip(lc, lc[1:] + [n])]
+    end = extruding[-1] + 1    # the last layer runs on through its closing retract, to the end G-code
+    while end < n and (not codes[end] or kind[end] in ("retract", "g92", "travel")
+                       or codes[end].split()[0] in ("M106", "M107")):
+        end += 1
+
+    def after(j):
+        return state[j + 1][0], state[j + 1][1]
+
+    def fmt(v):
+        return f"{v:.5f}"
+
+    out = lines[:lc[1]]
+    drop = set()        # lines moved elsewhere: the retract the slicer wrote after a ;LAYER_CHANGE
+    forced = False      # the layer below now ends retracted where the slicer left it unretracted
+    changed = []
+    for k in range(1, len(lc)):
+        z = zs[k]
+        b1 = lc[k + 1] if k + 1 < len(lc) else end
+        if z is None or z + 1 > b1:
+            if forced:
+                raise ValueError(f"layer {k + 1}: no Z move after its ;LAYER_CHANGE")
+            out.extend(lines[j] for j in range(lc[k], b1) if j not in drop)
+            continue
+        b0 = z + 1
+        sx, sy, se, start_retracted, sfeed, lz = state[b0]    # lz: the layer's height, where the Z move left it
+        units, cur = [], []
+        j = b0
+        while j < b1:
+            cur.append(j)
+            if kind[j] == "retract":
+                if j + 1 < b1 and kind[j + 1] == "g92":
+                    cur.append(j + 1)
+                    j += 1
+                units.append(cur)
+                cur = []
+            j += 1
+        final = cur if any(kind[j] == "extrude" for j in cur) else None    # the block with no retract of its own
+        post = [] if final else cur
+        while final and not kind[final[-1]]:    # what the slicer set for the next layer (the fan) stays at the end
+            post.insert(0, final.pop())
+        seq = units + ([final] if final else [])
+
+        def unit_kind(u):
+            on = [on_wall(state[j][0], state[j][1]) and on_wall(*after(j)) for j in u if kind[j] == "extrude"]
+            return "none" if not on else "wall" if all(on) else "part" if not any(on) else "mixed"
+
+        kinds = [unit_kind(u) for u in seq]
+        first = next((kd for kd in kinds if kd != "none"), None)
+        need = first is not None and (first != "wall" or (not start_retracted and (forced or not on_wall(sx, sy))))
+        if not need:
+            if forced and first is not None:
+                raise ValueError(f"layer {k + 1}: left retracted by the layer below, and not put right")
+            out.extend(lines[j] for j in range(lc[k], b1) if j not in drop)
+            forced = False
+            continue
+
+        where = f"layer {k + 1} (Z{words[z].get('Z', 0):g})"
+        if relative_seen:
+            raise ValueError(f"{where} does not start on the priming wall, and the file uses relative E (M83)")
+        if "mixed" in kinds:
+            raise ValueError(f"{where}: the slicer prints on the wall and the part without a retract between")
+        if any(kind[j] == "rel" for j in range(b0, b1)):
+            raise ValueError(f"{where} does not start on the priming wall, and switches to relative moves inside it")
+        if lz is None or any(kind[j] == "extrude" and ("Z" in words[j] or state[j][5] is None
+                                                       or abs(state[j][5] - lz) > 1e-6) for j in range(b0, b1)):
+            raise ValueError(f"{where} does not start on the priming wall, and prints at more than one height "
+                             "(a Z move while extruding, or plastic laid down off the layer's height)")
+        # Z-hop: the slicer lifts for a travel and comes down again, in absolute Z, so a block still stands on
+        # its own; a travel of Edwin's own is lifted the same way
+        hop = max((words[j]["Z"] for j in range(b0, b1) if kind[j] == "z" and abs_xy), default=lz)
+        lifted = hop > lz + 1e-6
+        if r_len is None or any(kind[u[-1]] != "g92" for u in units):
+            raise ValueError(f"{where}: a retract without G92 E0 after it: the blocks cannot be moved")
+
+        pre = []
+        while seq and seq[0] and kind[seq[0][0]] not in ("move", "travel", "extrude", "retract", "prime", "z"):
+            pre.append(seq[0].pop(0))
+        body = {}
+        for idx, u in enumerate(seq):
+            got = [lines[j] for j in u]
+            if idx == 0 and not start_retracted:
+                if kinds[0] == "none":    # it only retracted and left: the layer starts retracted now
+                    got = [lines[j] for j in u if kind[j] not in ("retract", "g92")]
+                else:
+                    if sx is None or sy is None or se is None:
+                        raise ValueError(f"{where}: no known place to carry on from")
+                    f0 = f"{sfeed:g}" if sfeed else f"{FRAME_FEED}"
+                    back = [f"G1 X{sx:g} Y{sy:g} F{f0} ; edwin: back to where the layer below ended"]
+                    if lifted:
+                        back = ([f"G1 Z{hop:g} F{f0} ; edwin: lift for the travel, as the slicer does"] + back
+                                + [f"G1 Z{lz:g} F{f0} ; edwin: down to the layer"])
+                    got = back + [
+                           f"G1 E{fmt(r_len)} F{r_feed:g} ; edwin: prime there",
+                           f"G92 E{fmt(se)} ; edwin: the slicer's count of filament as it was",
+                           f"G1 F{f0} ; edwin: the feed rate as it was"] + got
+            else:
+                lead = next((p for p, j in enumerate(u) if kind[j] in ("travel", "extrude", "move", "z")), None)
+                if lead is not None and kind[u[lead]] in ("travel", "z") and "F" not in words[u[lead]] \
+                        and state[u[lead]][4]:
+                    head, _, comment = got[lead].partition(";")
+                    got[lead] = f"{head.rstrip()} F{state[u[lead]][4]:g}" + (f" ;{comment}" if comment else "")
+            body[idx] = got
+        order = ([i for i, kd in enumerate(kinds) if kd == "wall"]
+                 + [i for i, kd in enumerate(kinds) if kd != "wall"])
+        was_forced, forced = forced, False
+        if final is not None and order[-1] != len(seq) - 1:    # the block without a retract is no longer last
+            head_next = range(lc[k + 1], zs[k + 1]) if k + 1 < len(lc) and zs[k + 1] is not None else range(0)
+            rj = next((j for j in head_next if kind[j] == "retract"), None)
+            if rj is not None:
+                if kind[rj + 1] != "g92":
+                    raise ValueError(f"{where}: a retract without G92 E0 after it: the blocks cannot be moved")
+                body[len(seq) - 1] += [lines[rj], lines[rj + 1]]
+                drop.update((rj, rj + 1))
+            else:
+                body[len(seq) - 1] += [f"G1 E{fmt(state[b1][2] - r_len)} F{r_feed:g} ; edwin: retract, the wall's "
+                                       "block was moved to the start of the layer",
+                                       "G92 E0"]
+                forced = k + 1 < len(lc)
+        for j in range(lc[k], z):
+            if j not in drop:
+                out.append(lines[j])
+        if not start_retracted and not was_forced:
+            out.append(f"G1 E{fmt(se - r_len)} F{r_feed:g} ; edwin: retract, the layer starts on the priming wall")
+            out.append("G92 E0")
+        out.append(lines[z])
+        out.extend(lines[j] for j in pre)
+        for idx in order:
+            out.extend(body[idx])
+        out.extend(lines[j] for j in post)
+        changed.append(k + 1)
+    out.extend(lines[end:] if len(lc) else [])
+    new = "\n".join(out) + "\n"
+    if not changed:
+        return text
+    before, after_ = _filament(text), _filament(new)
+    if abs(before[0] - after_[0]) > 1e-3 or before[1] != after_[1]:
+        raise ValueError(f"re-ordering changed the filament laid down ({before[0]:.3f} mm in {before[1]} moves "
+                         f"to {after_[0]:.3f} mm in {after_[1]})")
+    if after_[2]:
+        raise ValueError("re-ordering left the file wrong: " + "; ".join(after_[2][:3]))
+    if after_[3] > max(before[3], r_len) + 1e-6:
+        raise ValueError(f"re-ordering left a retract or prime of {after_[3]:.3f} mm, more than the slicer's")
+    if _filament_by_height(text) != _filament_by_height(new):
+        raise ValueError("re-ordering changed the height at which some filament is laid down")
+    left = prime_wall_first(new)[0]
+    if left:
+        raise ValueError(f"{len(left)} layers still do not start on the priming wall (layers {left[:10]})")
+    return new
 
 
 def _print_area(text):
@@ -287,6 +649,28 @@ def frame_dwell_code(dwell_ms=FRAME_DWELL_MS):
     """The dwell at the park: global.frameDwell milliseconds when the Duet has it, else ``dwell_ms``."""
     g = f"global.{FRAME_DWELL_GLOBAL}"
     return f"G4 P{{exists({g}) ? {g} : {dwell_ms:g}}}"
+
+
+def frame_signal_code(first=False):
+    """The lines that tell timelapse.py the head has arrived at the park; ``first``: make the globals if missing."""
+    lines = []
+    if first:
+        lines += ["; timelapse: the two counters the job signals with, made here if the Duet has none",
+                  f"if !exists(global.{FRAME_AT_GLOBAL})", f"  global {FRAME_AT_GLOBAL} = 0",
+                  f"if !exists(global.{FRAME_LEFT_GLOBAL})", f"  global {FRAME_LEFT_GLOBAL} = 0"]
+    return lines + ["; timelapse: the head is at the park: the frame can be taken",
+                    f"set global.{FRAME_AT_GLOBAL} = global.{FRAME_AT_GLOBAL} + 1"]
+
+
+def frame_left_code():
+    """The lines that tell timelapse.py the stand is over and the head is leaving the park."""
+    return ["; timelapse: the stand is over, the head leaves the park",
+            f"set global.{FRAME_LEFT_GLOBAL} = global.{FRAME_AT_GLOBAL}"]
+
+
+def frame_signal_count(text):
+    """How many of the G-code's parks signal their arrival to timelapse.py."""
+    return text.count(f"set global.{FRAME_AT_GLOBAL} = global.{FRAME_AT_GLOBAL} + 1")
 
 
 def _is_frame_park(cmd, w):
@@ -327,7 +711,9 @@ def frame_parks(text, dwell_ms=FRAME_DWELL_MS):
     coordinates (G53) the carriage goes to FRAME_STAGE, out along X through
     the brush to FRAME_PARK, stands for the frame, and comes back through the
     brush to FRAME_STAGE. From there the slicer's own travel takes it to the
-    start of the layer or, when the next line is not a travel in X and Y, it
+    start of the layer (with Z-hop the slicer lifts first, and the lift is
+    looked past: the head goes from the park to the start of the layer, not
+    back over the part) or, when what follows is not a travel in X and Y, it
     goes back to where it was. Where the slicer did not retract, the park
     retracts before it leaves the print and primes at the park, slowly, so
     that the prime is the stand (frame_prime_code); nothing is primed at the
@@ -351,6 +737,7 @@ def frame_parks(text, dwell_ms=FRAME_DWELL_MS):
     retracted = False
     pending = False    # a ;LAYER_CHANGE whose Z move has not come yet
     brush = prime_wall_of(text) is None
+    n_park = 0
     for i, (line, code) in enumerate(zip(lines, codes)):
         out.append(line)
         if line.startswith(";LAYER_CHANGE"):
@@ -382,8 +769,15 @@ def frame_parks(text, dwell_ms=FRAME_DWELL_MS):
         if not (pending and abs_xy and "Z" in w):
             continue
         pending = False
-        nxt = next((c for c in codes[i + 1:] if c), "")
-        nw = _words(nxt[len(nxt.split()[0]):]) if nxt else {}
+        nxt, nw = "", {}
+        for c in codes[i + 1:]:    # the next command, looking past the lift of a Z-hop (a move in Z alone)
+            if not c:
+                continue
+            cw = _words(c[len(c.split()[0]):])
+            if c.split()[0] in ("G0", "G1") and "Z" in cw and not {"X", "Y", "E"} & set(cw):
+                continue
+            nxt, nw = c, cw
+            break
         travel_next = nxt.split()[:1] in (["G0"], ["G1"]) and "X" in nw and "Y" in nw and "E" not in nw
         length, speed = FRAME_RETRACT    # a length of 0: no retract and no prime, out and back
         own_retract = length > 0 and not retracted and (e is not None or not abs_e)
@@ -404,12 +798,16 @@ def frame_parks(text, dwell_ms=FRAME_DWELL_MS):
         else:
             out.append(f"G53 G1 X{FRAME_BACK_PARK[0]:g} Y{FRAME_BACK_PARK[1]:g} F{FRAME_FEED} "
                        "; timelapse: park at the back left, out of the picture")
+        out.append("M400 ; timelapse: wait until it is there")
+        out.extend(frame_signal_code(first=n_park == 0))
+        n_park += 1
         if own_retract and brush:
             out.append(f"{frame_prime_code(e_back, length, dwell_ms)} "
                        "; timelapse: prime slowly, standing for the frame")
+            out.append("M400 ; timelapse: wait until it has primed")
         else:
-            out.append("M400 ; timelapse: wait until it is there")
             out.append(f"{frame_dwell_code(dwell_ms)} ; timelapse: stand still for the frame")
+        out.extend(frame_left_code())
         if brush:
             out.append(f"{stage} F{FRAME_BRUSH_FEED} ; timelapse: back through the brush")
         if go_back:
@@ -540,11 +938,14 @@ def check(text, tool):
         if hi[2] > MAX_Z:
             problems.append(f"print height {hi[2]:.1f} exceeds {MAX_Z:g}")
     near = FRAME_PARK_NEAR
+    if parks and frame_signal_count(text) < parks:
+        problems.append(f"{parks - frame_signal_count(text)} of the {parks} timelapse parks do not tell timelapse.py "
+                        "that the head has arrived (sliced before 2026-12-06?): slice the model again")
     nozzle = FRAME_BACK_PARK_NOZZLE if park_at == FRAME_BACK_PARK else FRAME_PARK_NOZZLE
     over = bool(parks and extruding_moves
                 and lo[0] - near <= nozzle[0] <= hi[0] + near
                 and lo[1] - near <= nozzle[1] <= hi[1] + near)
-    wall_first = prime_wall_first(text)
+    not_first = prime_wall_first(text)
     summary = {
         "tool": tool,
         "mesh": mesh_printing,
@@ -555,6 +956,10 @@ def check(text, tool):
         "frame_park_at": park_at,
         "frame_park_over_print": over,   # the print area reaches the spot where the nozzle stands at the park
     }
-    if wall_first is not None:           # a priming wall: the layers that do not start on it, of how many
-        summary["prime_wall_not_first"], summary["prime_wall_layers"] = wall_first
+    if not_first is not None:            # a priming wall: the layers that do not start on it, of how many
+        summary["prime_wall_not_first"], summary["prime_wall_layers"] = not_first
+        if not_first[0]:
+            problems.append(f"{len(not_first[0])} of {not_first[1]} layers do not put their first plastic on the "
+                            f"priming wall (layers {', '.join(str(k) for k in not_first[0][:12])}"
+                            f"{', ...' if len(not_first[0]) > 12 else ''}): slice the model again")
     return problems, summary

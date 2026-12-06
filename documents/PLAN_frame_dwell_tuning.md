@@ -425,6 +425,88 @@ Open: frames from the back-left park with the wall (none yet), so
 `head_shift.py`'s box for that park is not set; a tall part; whether a
 part's own brim and the wall's ever need more than the 16 mm.
 
+## Two faults on teeth_collars (2026-12-06), fixed offline, not yet printed
+
+`teeth_collars`, 139 layers, printed overnight at commit 79ee4b7 with the
+wall and the back-left park. Its files are the evidence
+(`D:\Source\Orthodontic\print\teeth_collars\`, not changed).
+
+**The first plastic after the park went onto the part on 15 of 138
+layers** (98 to 107, 110 to 114). The slicer printed the part first and
+the wall last there. On layer 98 it did not even retract: the layer began
+0.5 mm from where layer 97 ended, so the park retracted, went, came back
+and primed on the part. On the others the slicer retracted and primed at
+the part itself. Why PrusaSlicer changes its order at those heights is
+not known. `toolchanger.wall_first` now moves the wall's G-code to the
+start of such layers (after slicing, before the parks): the layer is cut
+at the slicer's retracts, each of which is followed by `G92 E0`, so a
+block stands on its own; the wall's blocks go first; a layer that began
+without a retract gets one before its Z move and the part is picked up
+where it was left (travel, prime, `G92 E<the slicer's count>`, the feed
+rate); a wall block that was last in its layer takes the retract the
+slicer wrote after the next `;LAYER_CHANGE`, or gets one where the slicer
+ran on. The result is checked: the same filament in the same number of
+extruding moves, nothing extruded while retracted. A fresh slice of
+`teeth_collars`: 15 layers off the wall before, none after, 2422.192 mm
+in 116058 moves both times, 18 lines added. `prime_wall_first` (the first
+move after a layer change that pushes filament out must be on the wall)
+is now a refusal in `check`, at slicing and at printing.
+
+Other ways considered: asking the slicer for the order (PrusaSlicer has
+no setting I know of that fixes the order of objects within a layer;
+sequential printing finishes one object before the next); leaving the order alone
+and having the park prime on the wall itself, a line of its own at every
+layer (that is the wall the park printed on `wall_tube`, which came off
+the plate, and where the slicer also prints the wall the two would
+collide); a wipe tower (it is for tool changes, and PrusaSlicer does not
+make one for a single tool). Moving the block keeps the slicer's own
+wall, with its foot and brim, and adds nothing to print.
+
+**The head is in 15 of 138 frames** (layers 4, 7, 11, 21, 43, 47, 50, 52,
+53, 63, 65, 91, 95, 130, 133). `frames.jsonl` shows why: at those frames
+`move.axes[].machinePosition` read 0.0 to 0.6 mm from the park when the
+frame was asked for and 148 to 184 mm from it when the Jetson answered a
+quarter to half a second later. The head cannot cover that in that time
+(167 mm/s at most), so the first reading was not where the head was: it
+was still at the print. The job now says when it has arrived: `M400`,
+then `set global.frameAt = global.frameAt + 1`; after the stand,
+`set global.frameLeft = global.frameAt`. `timelapse.py --park` fires on
+`frameAt` going up and nothing else; `--park-near` and `--park-at` are
+gone. At the Jetson's answer it reads `frameLeft`: still behind means the
+head was held at the park from the request to the picture
+(`parked_at_ack: true`). The stand is 800 ms by default so that this is
+the normal case (the Jetson's answer came 0.23 to 0.49 s after the poll
+on this print, median 0.33).
+
+Still inference: what the Duet was reporting in those 15 readings (its
+documentation says the field is refreshed at most every 200 ms during a
+move, nothing about a move's target); that the Jetson's picture is
+always exposed after the request (the server is not in this repo;
+`jetson_cam.py` says it flushes stale frames when the ring is used, and
+Edwin does not use the ring). A head in a frame recorded `true` would
+show the second is wrong. The meta commands in the job (`if !exists`,
+indented `global`, `set`) follow the RepRapFirmware 3.5 documentation and
+have not run on the printer yet.
+
+**Z-hop** (owner, 2026-12-06: "layer changes only"). The rule applies at
+the layer changes, where the parks are; a hop inside a layer gets no
+park, no frame and no trip to the wall. The profiles in use have no
+Z-hop; this is for one that does. Two things were wrong with such a file
+and are built: the park, finding the slicer's lift and not a travel
+after the Z move, sent the retracted head back over the part before the
+slicer took it to the wall (it now looks past the lift, and the head
+goes from the park to the wall); and `wall_first` refused any layer with
+a Z move in it (it now moves a block with its lift, lifts its own travel
+back to the part, and refuses only plastic laid down off the layer's
+height). Tried on `teeth_collars` sliced with `retract_lift = 0.4` into
+scratch: 5 to 57 Z moves a layer, the same 15 layers off the wall as
+sliced, none after, the same filament at each of the 139 heights, 139
+parks and none of them going back over the part.
+
+Not tried: a part with supports, where PrusaSlicer can make a layer
+change at a height at which the wall has nothing to print; such a file
+would be refused as it stands.
+
 ## The result
 
 | Dwell (ms) | Frames | Head still parked when the Jetson had the frame |

@@ -111,13 +111,11 @@ back along X only through the brush, which wipes the primed nozzle; then
 straight to where the layer starts, printing at once with no prime at the
 print. Z stays at the new layer's height throughout, and the servo wiper
 beside the brush is not used (its arm would hit the stage). The stand is
-the Duet's `global.frameDwell` in milliseconds (200 in a file printed
+the Duet's `global.frameDwell` in milliseconds (800 in a file printed
 without it): the prime's feed rate is worked out from it at every park.
 `print` sets it (`--frame-dwell MS`) and
 `python agent.py HOST frame-dwell MS` changes it while a job runs.
-`timelapse.py --park` asks for the frame as soon as the carriage is
-within 1 mm of the park (`--park-near MM`), once per change of Z. About
-4 s a layer, which the estimate adds to the slicer's time. Where the
+About 4 s a layer, which the estimate adds to the slicer's time. Where the
 slicer retracts at a layer change itself, it also primes at the print,
 and the stand is a plain dwell. `--frame-retract 0` (written into the
 file, so it needs a fresh slice) gives a park with no retract and no
@@ -129,23 +127,85 @@ so does a part with no room for it): a narrow wall 15 mm long and as tall
 as the part, on a foot, beside the part on the line towards the back-left
 park and 16 mm clear of it (`<name>.walled.scad` and `<name>.walled.stl`
 in the job folder are the model that is sliced, with `--dont-arrange`).
-The slicer prints it as a second part, with the profile's brim, first in
-every layer; the check counts the layers where it is not first and the
-agent warns. A job with the wall parks at the back left (machine X-10
-Y150, T2's nozzle over the bed's back-left corner), not at the brush: the
-slicer retracts at the end of each layer, the head goes straight to the
-park, stands for a plain dwell of `global.frameDwell`, and comes back to
-the wall, where the slicer's own prime lands. Nothing is primed at the
-park or on the part, and the wall takes whatever the nozzle oozed on the
-trip. About 2.5 s a layer. With `--timelapse`, the timelapse is started
+The slicer prints it as a second part, with the profile's brim. A job
+with the wall parks at the back left (machine X-10 Y150, T2's nozzle over
+the bed's back-left corner), not at the brush: the layer ends with a
+retract, the head goes straight to the park, stands for a plain dwell of
+`global.frameDwell`, and comes back to the wall, where the slicer's own
+prime lands. Nothing is primed at the park or on the part, and the wall
+takes whatever the nozzle oozed on the trip. About 3 s a layer.
+
+**The rule, and what is refused** (owner, 2026-12-06): after every park
+for a timelapse frame the first plastic lands on the priming wall, never
+on the part. PrusaSlicer prints the wall first in most layers but not in
+all: on `teeth_collars` it printed the part first and the wall last on 15
+of 138 layers, so the prime after the park landed on the part; on one of
+them it carried straight on at the part with no retract at all, the layer
+starting within 2 mm of where the last had ended. Why it changes its
+order at those heights is not known. So after slicing, `toolchanger.wall_first` moves the
+wall's G-code to the start of every layer where it is not already there:
+the file is cut at the slicer's retracts (each is followed by `G92 E0`,
+so a block does not depend on the one before it), the wall's blocks go
+first, a layer that started without a retract gets one before its Z
+move, and the part is picked up where it was left (travel, prime, the
+slicer's count of filament put back). The filament laid down and the
+number of extruding moves are checked to be the same before and after.
+`toolchanger.prime_wall_first` is the test (the first move after each
+layer change that pushes filament out, a prime standing still included,
+must be on the wall; the first layer is left out, it starts with the
+skirt), and it is a refusal, not a warning: slicing stops, and
+`agent.py print` stops, on a file with any layer that starts off the
+wall, and on one `wall_first` cannot put right (relative extrusion or
+relative moves, a retract without `G92 E0`, plastic laid down off the
+layer's height, the wall and the part printed without a retract between
+them). A file sliced before 2026-12-06 is refused the same way: slice
+the model again.
+
+With Z-hop (`retract_lift`; the profiles here have none) the rule
+applies at the layer changes, where the parks are, and not at the hops
+inside a layer (owner, 2026-12-06): a hop gets no park, no frame and no
+trip to the wall. At a layer change the park is still made at the
+layer's height, before the slicer's lift, and the head then goes from
+the park straight to the wall (lift, travel, down, prime), not back over
+the part. `wall_first` moves a block with its lift, and lifts its own
+travel back to the part the same way; it checks that the same filament
+is laid down at every height.
+
+**When the frame is taken.** The job itself says when the head has
+arrived: at every park, after the `M400` that waits for the move to end,
+it adds one to the Duet's `global.frameAt`, and after the stand it sets
+`global.frameLeft` to the same number (the first park of a file makes the
+two counters if the Duet has none; `print` sets both to 0).
+`timelapse.py --park` polls the globals ten times a second and asks for
+the frame when `frameAt` has gone up; it never goes by the carriage's
+position (on `teeth_collars` the Duet gave the park's coordinates while
+the head was still at the print, and 15 of 138 frames show the head over
+the part). When the Jetson answers that it has the picture the globals
+are read again, and the frame's line in `timelapse/frames.jsonl` says
+what was found: `"parked_at_ack": true` means the job had not yet
+released the head, so it was held at the park from the request to the
+picture; `false` means it had been released before the Jetson answered
+(the picture may still be good, the record does not vouch for it); `null`
+means the Duet could not be asked. The stand is 800 ms so that `true` is
+the normal case: the poll that sees the signal starts up to 0.19 s after
+the head arrives, the Jetson has the picture 0.23 to 0.49 s after that
+(the 138 frames of `teeth_collars`, median 0.33; up to 0.56 the day
+before), and the read-back takes some 0.05 s, so 0.45 s as a rule and
+0.8 s at the worst seen. That is 0.6 s a layer more than the 200 ms the
+owner found enough for the pictures (83 s on 139 layers), counted in the
+estimate; `frame-dwell MS` lowers it, at the price of records that say
+`false`. A file whose parks do not signal
+(sliced before 2026-12-06) is refused: slice the model again.
+
+With `--timelapse`, the timelapse is started
 before the print and the print is not started if it stops at once.
 `--view FILE` names camera settings other than `cam1_print_view.json`
 (the flood-light view). `--port none` forces the Wi-Fi path;
 `--port COM6` names the cable. `--timelapse` with no argument records into
 `<job>/timelapse/`.
 
-**Changing Edwin.** Edit here, run `python -m pytest tests -q` (55 tests,
-about 30 s; the OpenSCAD, PrusaSlicer and Blender ones skip where those
+**Changing Edwin.** Edit here, run `python -m pytest tests -q` (98 tests,
+about 50 s; the OpenSCAD, PrusaSlicer and Blender ones skip where those
 are missing), commit, push. The parts folder is never touched by git and
 this repo never holds a part, a credential or the home network's name
 (the Wi-Fi flash log has the SSID redacted).
@@ -461,10 +521,30 @@ estimate (1:46, 13.3 g) in its own folder.
   see on a print: the frames from the back-left park with the wall, and a
   tall part.
 
-Offline: `python -m pytest tests` (79 tests, about 50 s) covers resets,
+* 2026-12-06, morning: two faults from `teeth_collars` (139 layers,
+  printed overnight with the wall and the back-left park), fixed offline;
+  nothing has been printed with the fixes yet. The first plastic after
+  the park went onto the part on 15 of 138 layers (98 to 107 and 110 to
+  114), where the slicer left the wall till last: `wall_first` now moves
+  it, and a file with a layer that starts off the wall is refused. The
+  head is in 15 of 138 frames, because the frame was set off by the
+  carriage's reported position: the job now signals its arrival
+  (`global.frameAt`), each frame's record says whether the head was still
+  held at the park, and the default stand is 800 ms. A fresh slice of
+  `teeth_collars` into a scratch folder has no layer starting off the
+  wall and passes the checks; the file that was printed is now refused
+  on both counts. Still inference, to be seen on a print: that the
+  position reading was the cause of the 15 bad frames (the Duet's
+  documentation says only that the field is refreshed at most every
+  200 ms during a move), and that the Jetson's picture is always exposed
+  after the request, which `parked_at_ack: true` relies on (a head in a
+  frame recorded `true` would show it is not). The bed check was skipped
+  on that print: `calib/cam1_bed_empty.jpg` does not exist.
+
+Offline: `python -m pytest tests` (98 tests, about 50 s) covers resets,
 expired sessions, Wi-Fi uploads with dropped connections, USB, the watch
-loop, the job folders, fit and estimate, the timelapse's layer detection
-and its parks,
+loop, the job folders, fit and estimate, the timelapse's layer detection,
+its parks and their signal, the priming wall first in every layer,
 the park check, the night heat-off, the brush wipe, the mesh rules, and, when the tools are installed, OpenSCAD rendering,
 slicing with the presets and a Blender render.
 
