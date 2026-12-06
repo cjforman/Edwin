@@ -1,0 +1,26 @@
+Scratch checks of 2026-12-06 at commit 5dd0762, on fresh slices of teeth_collars (not kept: G-code and STL are never in git).
+The scripts beside this file made them; their paths point at a session scratch folder that no longer exists.
+
+== teeth_check.py: teeth_collars as sliced by the job's profiles
+raw: layers off the wall ([98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 110, 111, 112, 113, 114], 138)
+wall_first: layers off the wall ([], 138)
+filament raw   (2422.1923400000546, 116058) [] 0.5000000000000004
+filament fixed (2422.1923400000537, 116058) [] 0.5000000000000004
+lines 155082 -> 155100 edwin lines: 15
+parks 139 signals 139 own retracts 0
+parked: layers off the wall ([], 138)
+check problems: []
+{'frame_parks': 139, 'frame_park_at': (-10.0, 150.0), 'prime_wall_not_first': [], 'prime_wall_layers': 138, 'extruding_moves': 116058, 'mesh': True}
+
+== zhop_teeth.py check: the same model sliced with retract_lift = 0.4
+layers 139 Z moves per layer: min 5 max 57
+as sliced, off the wall: ([98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 110, 111, 112, 113, 114], 138)
+filament 2422.193 116069 -> 2422.193 116069 faults []
+filament at each height the same: True heights 139
+wall_first, off the wall: ([], 138) edwin lines 21
+parks 139 signals 139 back to where it was: 0 own retracts: 0
+check problems [] off the wall []
+
+== the frames of the print (D:/Source/Orthodontic/print/teeth_collars/timelapse/frames.jsonl), 138 parks:
+Jetson answer after the poll: 0.23 to 0.49 s, median 0.33. In the 15 frames with the head in them the carriage read
+0.0 to 0.6 mm from the park when the frame was asked for and 148 to 184 mm from it at the Jetson's answer.
