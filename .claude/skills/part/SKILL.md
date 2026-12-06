@@ -74,7 +74,20 @@ whichever the command wants); a path works too.
    `--timelapse` with no argument records Jetson camera 1 into
    `<parts>/NAME/timelapse/` (Jetson on, SymbolicTM's camera server
    running, no SymbolicTM session connected; camera 0 belongs to
-   SymbolicTM). Edwin homes the printer if it is not (refused with a tool
+   SymbolicTM). At every layer change the job sends the head out
+   through the wire brush to a park beyond it, off the right-hand edge
+   of the bed, where it primes for a fifth of a second while the frame
+   is taken, and back through the brush, so the head is not in the
+   pictures; the estimate includes that time. That is a job without a
+   priming wall. Slicing an OpenSCAD or STL part adds one by default: a
+   narrow wall beside the part, towards the back left, printed with it
+   (say so when you show the build: it is in the pictures and the
+   filament). That job parks at the back left instead and the first
+   plastic after each park goes into the wall. `--no-prime-wall` leaves
+   it out. With `--timelapse` the print is not started if the timelapse
+   does not run. Edwin does not
+   use the ring light: the room or flood light must be on for the
+   pictures. Edwin homes the printer if it is not (refused with a tool
    on the carriage: say so and stop), pictures the bed and stops if it
    differs from the empty-bed reference (look at `<parts>/NAME/bed_before.jpg`,
    show it, and rerun with `--bed-clear` only if the user agrees it is

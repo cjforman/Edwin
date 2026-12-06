@@ -3,8 +3,8 @@ reference picture taken when the bed was known to be empty.
 
 The printer is homed first (the head parks at X150 Y-49, out of the bed
 area), camera 1 is set to the print view (cam1_print_view.json: crop, exposure,
-gain and frame rate, the same settings the timelapse uses, and the read
-ring flashed on for the shot if the view says so), one frame is grabbed and SymbolicTM's camera
+gain and frame rate, the same settings the timelapse uses; the room or
+flood light must be on, since Edwin does not use the read ring), one frame is grabbed and SymbolicTM's camera
 settings are restored. The frame and the reference are compared inside
 the bed polygon (calib/cam1_bed_mask.json, in crop pixels): grey, shrunk,
 blurred, each normalised to zero mean and unit spread so a change of
@@ -52,7 +52,7 @@ def snapshot(out, view_path=VIEW, base_path=BASE):
         err = None
         for _ in range(2):  # a dead puller elsewhere steals alternate frames
             try:
-                _, img = cam.grab(led=led)  # the ring flashes on for the shot
+                _, img = cam.grab(led=led)  # led is None with the standard view: no ring
                 break
             except Exception as e:
                 err, img = e, None

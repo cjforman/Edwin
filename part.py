@@ -267,6 +267,11 @@ def estimate(gcode, job=None, root=None, write=True):
     est["extruding_moves"] = summary["extruding_moves"]
     est["tool_temp"] = summary["tool_temp"]
     est["problems"] = problems
+    est["frame_parks"] = summary["frame_parks"]
+    if est.get("time_s") and est["frame_parks"]:  # the slicer does not know about the timelapse parks
+        est["park_s"] = round(est["frame_parks"] * (toolchanger.FRAME_BACK_PARK_S if summary.get("frame_park_at")
+                                                       == toolchanger.FRAME_BACK_PARK else toolchanger.FRAME_PARK_S))
+        est["time_s"] += est["park_s"]
     if est.get("time_s"):
         est["time_hm"] = f"{est['time_s'] // 3600}:{est['time_s'] // 60 % 60:02d}"
     if write:
@@ -277,11 +282,11 @@ def estimate(gcode, job=None, root=None, write=True):
     return est
 
 
-def slice_model(model, tool=2, center=None, inis=(), job=None):
+def slice_model(model, tool=2, center=None, inis=(), job=None, wall=True):
     """Render (.scad) and slice (.stl/.3mf) into the job folder without a
     printer; see agent.slice_model."""
     import agent  # agent imports part; importing it here avoids the cycle at load time
-    return agent.slice_model(model, list(inis), tool, center, job=job)
+    return agent.slice_model(model, list(inis), tool, center, job=job, wall=wall)
 
 
 def describe(est):
@@ -416,6 +421,8 @@ def main(argv=None):
     ap.add_argument("--host", help="fit: also read the printer's axis limits")
     ap.add_argument("--tool", type=int, default=2, help="slice: the print tool")
     ap.add_argument("--center", metavar="X,Y", help="slice: centre the part at this bed position (mm)")
+    ap.add_argument("--no-prime-wall", action="store_true",
+                    help="slice: leave out the priming wall (see agent.py --no-prime-wall)")
     ap.add_argument("--ini", action="append", default=[], help="slice: PrusaSlicer profiles instead of profiles/")
     ap.add_argument("--size", type=_size, help="image size WxH")
     ap.add_argument("--every", type=int, default=1, help="render-blender: keep every Nth layer")
@@ -433,7 +440,7 @@ def main(argv=None):
             for out in preview(a.target, a.D, a.job_dir, size=a.size or (800, 600)):
                 print(out)
         elif a.action == "slice":
-            out = slice_model(a.target, a.tool, a.center, a.ini, a.job_dir)
+            out = slice_model(a.target, a.tool, a.center, a.ini, a.job_dir, wall=not a.no_prime_wall)
             est = estimate(out, a.job_dir)
             print(out)
             print(describe(est))

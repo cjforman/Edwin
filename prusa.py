@@ -90,9 +90,10 @@ def project_config(path):
     return dict(re.findall(r"^; (\w+) = (.*)$", text, re.M))
 
 
-def slice_model(model, gcode_out, loads=(), overrides=None):
-    """Slice an STL or 3MF with prusa-slicer-console; returns the G-code path."""
-    cmd = [PRUSA]
+def slice_model(model, gcode_out, loads=(), overrides=None, flags=()):
+    """Slice an STL or 3MF with prusa-slicer-console; returns the G-code path.
+    ``flags`` are options without a value, such as "dont-arrange"."""
+    cmd = [PRUSA] + [f"--{f}" for f in flags]
     for ini in loads:
         cmd += ["--load", ini]
     for k, v in (overrides or {}).items():

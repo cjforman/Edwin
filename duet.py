@@ -305,6 +305,22 @@ class Duet:
         time.sleep(wait_reply)
         return self._request("/rr_reply")
 
+    def set_global(self, name, value):
+        """Create or change a numeric global variable on the Duet and return what the Duet then holds.
+
+        ``global x = 1`` is an error when x exists and ``set global.x = 1``
+        when it does not, so the object model is asked first. Globals last
+        until the Duet restarts.
+        """
+        if not name.isidentifier() or isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise DuetError(f"not setting global {name!r} = {value!r}: a plain name and a number are needed")
+        have = self.model("global", "d99vn") or {}
+        self.gcode(f"set global.{name} = {value:g}" if name in have else f"global {name} = {value:g}", wait_reply=0.5)
+        now = (self.model("global", "d99vn") or {}).get(name)
+        if now != value:
+            raise DuetError(f"global.{name} is {now!r} after setting it to {value!r}")
+        return now
+
     def is_idle(self):
         return self.status_word() == "idle"
 

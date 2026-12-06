@@ -81,15 +81,44 @@ def default_profiles(tool, job, name):
     return [printer, os.path.join(PROFILES, "print.ini"), os.path.join(PROFILES, "filament.ini")]
 
 
-def slice_model(model, inis, tool, center=None, overrides=None, job=None):
+def with_prime_wall(stl, d, job, name, center=None):
+    """The part with the priming wall beside it (toolchanger.prime_wall_scad): returns (the STL to slice in
+    place of ``stl``, the comment that records the wall in the sliced file), or (None, None) when there is no
+    room for the wall. ``d`` is the part's part.info; the part goes where the slicer would have put it, the
+    middle of the bed or ``center``, and the result is sliced with --dont-arrange."""
+    cx, cy = ((float(v) for v in center.split(",")) if center else
+              (sum(toolchanger.BED_X) / 2, sum(toolchanger.BED_Y) / 2))
+    lo, hi = (cx - d["size_x"] / 2, cy - d["size_y"] / 2), (cx + d["size_x"] / 2, cy + d["size_y"] / 2)
+    wall = toolchanger.prime_wall(lo, hi)
+    if not wall:
+        log(f"no priming wall: no room for it on the bed between the part (X{lo[0]:.0f}..{hi[0]:.0f} "
+            f"Y{lo[1]:.0f}..{hi[1]:.0f}) and the back-left park; the job parks at the brush and primes there")
+        return None, None
+    shift = (cx - (d["min_x"] + d["max_x"]) / 2, cy - (d["min_y"] + d["max_y"]) / 2, 0.0 - d["min_z"])
+    scad = os.path.join(job, f"{name}.walled.scad")
+    with open(scad, "w", encoding="utf-8", newline="\n") as f:
+        f.write(toolchanger.prime_wall_scad(stl, shift, wall, d["size_z"]))
+    out = os.path.join(job, f"{name}.walled.stl")
+    for w in part.openscad(scad, out):
+        log("openscad: " + w)
+    (ox, oy), (ix, iy) = wall
+    log(f"priming wall: X{ix:.1f} Y{iy:.1f} to X{ox:.1f} Y{oy:.1f}, {toolchanger.prime_wall_width(d['size_z']):g} mm "
+        f"wide, {d['size_z']:g} mm tall, on a foot; the model sliced is {out}")
+    return out, toolchanger.prime_wall_mark(wall, d["size_z"])
+
+
+def slice_model(model, inis, tool, center=None, overrides=None, job=None, wall=True):
     """Render (.scad) and slice (.stl/.3mf) for ``tool`` into the job folder.
     A 3MF project is first copied to <name>.T<tool>.3mf with the ToolChanger
     start/end G-code written into its embedded config (and the keys that
     crash the console slicer removed); an STL is sliced with the profiles/
     presets unless ``inis`` names others.  ``center`` = "X,Y" places the part
-    there on the bed."""
+    there on the bed.  Unless ``wall`` is False the priming wall is added
+    beside an STL or OpenSCAD part (with_prime_wall), and the job then parks
+    at the back left."""
     job = part.job_dir(model, job)
     name = part.stem(model)
+    d = None
     if model.lower().endswith(".scad"):
         stl, d, warnings = part.render(model, job=job)
         for w in warnings:
@@ -108,28 +137,84 @@ def slice_model(model, inis, tool, center=None, overrides=None, job=None):
         log("profiles: " + ", ".join(loads))
     out = os.path.join(job, f"{name}.T{tool}.gcode")
     opts = dict(overrides or {})
-    if center:
+    mark = None
+    if wall and model.lower().endswith(".stl") and tool in toolchanger.FRAME_PARK_TOOLS:
+        walled, mark = with_prime_wall(model, d or part.info(model), job, name, center)
+        model = walled or model
+    elif wall:
+        log("no priming wall: it is added to an STL or OpenSCAD part, for "
+            f"T{', T'.join(str(t) for t in toolchanger.FRAME_PARK_TOOLS)}")
+    if center and not mark:
         opts["center"] = center
     log(f"slicing {model} -> {out}" + (f" centred at {center}" if center else ""))
-    return prusa.slice_model(model, out, loads=loads, overrides=opts)
+    out = prusa.slice_model(model, out, loads=loads, overrides=opts, flags=("dont-arrange",) if mark else ())
+    with open(out, encoding="utf-8") as f:
+        text = f.read()
+    if mark:
+        text = text.rstrip("\n") + "\n" + mark + "\n"
+        with open(out, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+    if tool not in toolchanger.FRAME_PARK_TOOLS:
+        log(NO_PARKS_FOR_TOOL.format(tool=tool))
+        return out
+    parked = toolchanger.frame_parks(text)
+    if parked != text:
+        with open(out, "w", encoding="utf-8", newline="\n") as f:
+            f.write(parked)
+    at = toolchanger.frame_park_point(parked)
+    if at:
+        log(f"timelapse parks: {toolchanger.frame_park_count(parked)} (the head goes "
+            f"{'to the back left,' if at == toolchanger.FRAME_BACK_PARK else 'through the brush to'} machine "
+            f"X{at[0]:g} Y{at[1]:g}, at each layer change)")
+    return out
+
+
+NO_PARKS_FOR_TOOL = ("no timelapse parks: the park point's clearance is known only for "
+                     f"T{', T'.join(str(t) for t in toolchanger.FRAME_PARK_TOOLS)}, not T{{tool}}; "
+                     "the head will be in the frames")
 
 
 def prepared_gcode(path, tool, job=None):
     """Return (gcode_path, summary) of a file that passes toolchanger.check for
     ``tool``, rewriting the E3D profile's single-extruder output into the job
-    folder if needed."""
+    folder if needed, and adding the timelapse parks (toolchanger.frame_parks)
+    to a file that has none."""
     with open(path, encoding="utf-8") as f:
         text = f.read()
     problems, summary = toolchanger.check(text, tool)
-    if not problems:
-        return path, summary
-    try:
-        text = toolchanger.prepare(text, tool)
-    except ValueError as e:
-        raise SystemExit(f"{path} fails the checks and cannot be prepared ({e}):\n  " + "\n  ".join(problems))
-    problems, summary = toolchanger.check(text, tool)
+    changed = False
     if problems:
-        raise SystemExit(f"{path} still fails after prepare:\n  " + "\n  ".join(problems))
+        try:
+            text = toolchanger.prepare(text, tool)
+        except ValueError as e:
+            raise SystemExit(f"{path} fails the checks and cannot be prepared ({e}):\n  " + "\n  ".join(problems))
+        problems, summary = toolchanger.check(text, tool)
+        if problems:
+            raise SystemExit(f"{path} still fails after prepare:\n  " + "\n  ".join(problems))
+        changed = True
+    if not summary["frame_parks"] and tool not in toolchanger.FRAME_PARK_TOOLS:
+        log(NO_PARKS_FOR_TOOL.format(tool=tool))
+    elif not summary["frame_parks"]:
+        parked = toolchanger.frame_parks(text)
+        problems, with_parks = toolchanger.check(parked, tool)
+        if problems:
+            raise SystemExit(f"{path} fails the checks with the timelapse parks added:\n  " + "\n  ".join(problems))
+        if with_parks["frame_parks"]:
+            text, summary, changed = parked, with_parks, True
+            log(f"added {summary['frame_parks']} timelapse parks")
+        else:
+            log("no timelapse parks: the file has no ;LAYER_CHANGE lines, so the head will be in the frames")
+    if summary.get("prime_wall_not_first"):
+        log(f"WARNING: {len(summary['prime_wall_not_first'])} of {summary['prime_wall_layers']} layers do not "
+            f"start on the priming wall (layers {summary['prime_wall_not_first'][:10]}): the prime after the "
+            "park lands on the part there")
+    if summary.get("frame_park_over_print"):
+        nx, ny = (toolchanger.FRAME_BACK_PARK_NOZZLE if summary.get("frame_park_at") == toolchanger.FRAME_BACK_PARK
+                  else toolchanger.FRAME_PARK_NOZZLE)
+        log(f"WARNING: the print area reaches the spot where the nozzle stands at each timelapse "
+            f"park (about X{nx:g} Y{ny:g}): it will rest over the part there; move the part if that matters")
+    if not changed:
+        return path, summary
     out = os.path.join(part.job_dir(path, job), f"{part.stem(path)}.T{tool}.gcode")
     with open(out, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
@@ -218,10 +303,42 @@ def watch(d, poll=3.0, until_started=30.0, report_every=60.0, sleep=time.sleep):
         sleep(poll)
 
 
-def start_timelapse(host, out_dir):
-    cmd = [sys.executable, os.path.join(HERE, "timelapse.py"), host, out_dir]
+def start_timelapse(host, out_dir, park=False, view=None, park_near=None, park_at=None):
+    """Run timelapse.py beside the print; with ``park`` it shoots when the head is parked (the job has frame
+    parks); ``view`` names camera settings other than cam1_print_view.json (the flood-light view);
+    ``park_near`` (mm) shoots as soon as the head is that near the park, moving or not; ``park_at`` is the
+    park's machine X and Y when the job does not use the brush park."""
+    at = tuple(park_at) if park and park_at else toolchanger.FRAME_PARK
+    cmd = ([sys.executable, os.path.join(HERE, "timelapse.py"), host, out_dir] + (["--park"] if park else [])
+           # one word, with "=": a value that starts with "-" (X-10) is otherwise read as an option
+           + ([f"--park-at={at[0]:g},{at[1]:g}"] if at != toolchanger.FRAME_PARK else [])
+           + (["--view", view] if view else [])
+           + (["--park-near", f"{park_near:g}"] if park and park_near is not None else []))
     log("timelapse: " + " ".join(cmd))
     return subprocess.Popen(cmd)
+
+
+def job_frame_park(job, name, tool):
+    """The machine X and Y of the timelapse park in the job folder's G-code for ``tool``, or None when it has
+    no parks (for `watch`, which has no file in hand)."""
+    if not job or not name:
+        return None
+    path = os.path.join(job, f"{part.stem(name)}.T{tool}.gcode")
+    try:
+        with open(path, encoding="utf-8") as f:
+            return toolchanger.frame_park_point(f.read())
+    except OSError:
+        return None
+
+
+def timelapse_running(proc, wait=4.0):
+    """False when the timelapse process stops within ``wait`` seconds of its start (a bad option, no camera)."""
+    t0 = time.time()
+    while proc.poll() is None:
+        if time.time() - t0 >= wait:
+            return True
+        time.sleep(0.2)
+    return False
 
 
 def finish_timelapse(proc, timeout=300):
@@ -245,7 +362,16 @@ def ensure_homed(d):
     return d.status()
 
 
-def bed_check(job, skip=False):
+def set_frame_dwell(d, ms):
+    """Set how long the head stands at each timelapse park from now on (the Duet's global.frameDwell, in ms)."""
+    if not 0 <= ms <= 10000:
+        raise SystemExit(f"frame dwell {ms} ms: expected 0 to 10000")
+    now = d.set_global(toolchanger.FRAME_DWELL_GLOBAL, int(ms))
+    log(f"timelapse park dwell: global.{toolchanger.FRAME_DWELL_GLOBAL} = {now} ms on the Duet")
+    return now
+
+
+def bed_check(job, skip=False, view=None):
     """Picture the bed (camera 1) into <job>/bed_before.jpg and score it against the empty-bed reference.
 
     Stops the print when something is on the bed. Without a reference, or
@@ -258,7 +384,7 @@ def bed_check(job, skip=False):
     import bed
     path = os.path.join(job or ".", "bed_before.jpg")
     try:
-        bed.snapshot(path)
+        bed.snapshot(path, **({"view_path": view} if view else {}))
         r = bed.check(path)
     except FileNotFoundError as e:
         log(f"bed check: {e}; the picture is {path}; continuing")
@@ -367,7 +493,8 @@ def job_outcome(final, p):
     return "completed" if seconds > 0 else "cancelled"
 
 
-def print_job(d, path, tool, port, verify, start, timelapse_dir=None, poll=3.0, job=None, bed_clear=False):
+def print_job(d, path, tool, port, verify, start, timelapse_dir=None, poll=3.0, job=None, bed_clear=False,
+              view=None, frame_dwell=None, park_near=None):
     path, summary = prepared_gcode(path, tool, job)
     log("checked: " + json.dumps(summary))
     st = ensure_homed(d) if start else d.status()
@@ -376,7 +503,7 @@ def print_job(d, path, tool, port, verify, start, timelapse_dir=None, poll=3.0, 
         raise SystemExit("preflight:\n  " + "\n  ".join(problems))
     log("park check: " + json.dumps(park_check(d, tool, summary["z"][1])))
     if start:
-        bed_check(job, skip=bed_clear)
+        bed_check(job, skip=bed_clear, view=view)
     log("mesh: " + json.dumps(mesh_check(d, start)))
     name = os.path.basename(path)
 
@@ -391,9 +518,18 @@ def print_job(d, path, tool, port, verify, start, timelapse_dir=None, poll=3.0, 
     problems = duet.preflight(d.status(), tool)
     if problems:
         raise SystemExit("preflight before start:\n  " + "\n  ".join(problems))
+    if summary["frame_parks"]:
+        set_frame_dwell(d, toolchanger.FRAME_DWELL_MS if frame_dwell is None else frame_dwell)
+    # the timelapse first: a print is not started when its timelapse does not run (objwall_tube, 2026-12-06,
+    # printed unrecorded because timelapse.py had stopped on a bad option)
+    proc = (start_timelapse(d.host, timelapse_dir, park=bool(summary["frame_parks"]), view=view,
+                            park_near=park_near, park_at=summary.get("frame_park_at"))
+            if timelapse_dir else None)
+    if proc is not None and not timelapse_running(proc):
+        raise SystemExit(f"the timelapse stopped as soon as it started (exit {proc.returncode}): not starting the "
+                         f"print; the file is on the printer as {up['remote']}")
     reply = d.start(name)
     log(f"started {name}: {str(reply).strip()[:120]!r}")
-    proc = start_timelapse(d.host, timelapse_dir) if timelapse_dir else None
     try:
         final = watch(d, poll=poll)
     except BaseException:
@@ -431,8 +567,9 @@ def timelapse_dir(option, job):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("host")
-    ap.add_argument("action", choices=("status", "link", "home", "upload", "print", "watch", "delete"))
-    ap.add_argument("target", nargs="?", help="G-code file, model (with --slice), or job name")
+    ap.add_argument("action", choices=("status", "link", "home", "upload", "print", "watch", "delete", "frame-dwell"))
+    ap.add_argument("target", nargs="?", help="G-code file, model (with --slice), or job name; "
+                                              "for frame-dwell, milliseconds (none: show it)")
     ap.add_argument("--tool", type=int, default=2)
     ap.add_argument("--password", default=os.environ.get("DUET_PASSWORD", ""))
     ap.add_argument("--port", default="auto", help="USB port for uploads: auto, COMn, or none (Wi-Fi rr_upload)")
@@ -444,11 +581,31 @@ def main(argv=None):
     ap.add_argument("--job-dir", help="the job folder (default 3DParts/<name>/)")
     ap.add_argument("--timelapse", nargs="?", const="auto", metavar="DIR",
                     help="run timelapse.py (Jetson camera 1) during the print, into DIR (default <job>/timelapse)")
+    ap.add_argument("--view", help="camera 1 settings for the timelapse and the bed picture, instead of "
+                                   "cam1_print_view.json (the flood-light view: 15 ms, gain 1, no ring)")
+    ap.add_argument("--frame-dwell", type=int, metavar="MS",
+                    help=f"how long the head stands at each timelapse park (default {toolchanger.FRAME_DWELL_MS}); "
+                         "change it during a print with the frame-dwell action")
+    ap.add_argument("--frame-retract", type=float, metavar="MM",
+                    help=f"filament drawn back for each timelapse park where the slicer has not retracted "
+                         f"(default {toolchanger.FRAME_RETRACT[0]:g}); 0: no retract and no prime. It is written "
+                         "into the file when the parks are added, so it needs a fresh slice")
+    ap.add_argument("--no-prime-wall", action="store_true",
+                    help="with --slice: leave out the priming wall, the narrow wall Edwin adds beside an OpenSCAD "
+                         "or STL part to take the first plastic after every timelapse park; the job then parks "
+                         "beyond the brush and primes there, not at the back left")
+    ap.add_argument("--park-near", type=float, metavar="MM",
+                    help="take the timelapse frame as soon as the head is this near the park, moving or not "
+                         f"(default {toolchanger.FRAME_SHOT_NEAR:g}); 0: only once it stands at the park")
     ap.add_argument("--poll", type=float, default=3.0)
     ap.add_argument("--yes", action="store_true", help="really start the print")
     ap.add_argument("--bed-clear", action="store_true",
                     help="skip the camera check of the bed before starting (you looked, it is clear)")
     a = ap.parse_args(argv)
+    if a.frame_retract is not None:
+        if not 0 <= a.frame_retract <= 5:
+            ap.error("--frame-retract takes 0 to 5 mm")
+        toolchanger.FRAME_RETRACT = (a.frame_retract, toolchanger.FRAME_RETRACT[1])  # read when the parks are added
 
     if a.target and a.action in ("upload", "print"):
         exts = (".scad", ".stl", ".3mf") if a.slice else (f".T{a.tool}.gcode", ".gcode")
@@ -476,8 +633,22 @@ def main(argv=None):
         if a.action == "home":
             log(f"homed: {json.dumps(ensure_homed(d)['homed'])}")
             return 0
+        if a.action == "frame-dwell":
+            if a.target is None:
+                have = (d.model("global", "d99vn") or {}).get(toolchanger.FRAME_DWELL_GLOBAL)
+                print(f"global.{toolchanger.FRAME_DWELL_GLOBAL} = {have}" if have is not None else
+                      f"global.{toolchanger.FRAME_DWELL_GLOBAL} is not set: a job dwells for the number in its file")
+                return 0
+            try:
+                set_frame_dwell(d, int(a.target))
+            except ValueError:
+                ap.error(f"frame-dwell takes milliseconds, not {a.target!r}")
+            return 0
         if a.action == "watch":
-            proc = start_timelapse(a.host, timelapse_dir(a.timelapse, job)) if a.timelapse else None
+            park_at = job_frame_park(job, a.target, a.tool)
+            proc = (start_timelapse(a.host, timelapse_dir(a.timelapse, job), park=bool(park_at), view=a.view,
+                                    park_near=a.park_near, park_at=park_at)
+                    if a.timelapse else None)
             try:
                 final = watch(d, poll=a.poll)
             finally:
@@ -489,7 +660,7 @@ def main(argv=None):
             return 0
         if not a.target:
             ap.error(f"{a.action} needs a file")
-        path = slice_model(a.target, a.ini, a.tool, a.center, job=job) if a.slice else a.target
+        path = slice_model(a.target, a.ini, a.tool, a.center, job=job, wall=not a.no_prime_wall) if a.slice else a.target
         if a.action == "upload":
             path, summary = prepared_gcode(path, a.tool, job)
             log("checked: " + json.dumps(summary))
@@ -498,7 +669,7 @@ def main(argv=None):
             log("uploaded: " + json.dumps(up))
             return 0
         return print_job(d, path, a.tool, a.port, a.verify, a.yes, timelapse_dir(a.timelapse, job), a.poll, job,
-                         bed_clear=a.bed_clear)
+                         bed_clear=a.bed_clear, view=a.view, frame_dwell=a.frame_dwell, park_near=a.park_near)
 
 
 if __name__ == "__main__":

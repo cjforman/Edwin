@@ -34,7 +34,7 @@ def test_print_job_homes_then_checks_the_bed_then_starts(fake, sample, monkeypat
     monkeypatch.setattr(duet_usb, "find_port", lambda: None)
     monkeypatch.setattr(agent, "watch", lambda d, poll=3.0: "idle")
     order = []
-    monkeypatch.setattr(agent, "bed_check", lambda job, skip=False: order.append("bed") or {"clear": True})
+    monkeypatch.setattr(agent, "bed_check", lambda job, skip=False, view=None: order.append("bed") or {"clear": True})
     fake.homed = False
     d = client(fake)
     agent.print_job(d, sample, 2, "auto", "size", True, None, 0, job=str(tmp_path))
@@ -136,7 +136,7 @@ def _run_print(fake, sample, monkeypatch, tmp_path):
         fake.job_file, fake.status = None, "idle"
         return "idle"
     monkeypatch.setattr(agent, "watch", finished)
-    monkeypatch.setattr(agent, "bed_check", lambda job, skip=False: {"clear": True})
+    monkeypatch.setattr(agent, "bed_check", lambda job, skip=False, view=None: {"clear": True})
     return agent.print_job(client(fake), sample, 2, "auto", "size", True, None, 0, job=str(tmp_path))
 
 
@@ -234,3 +234,45 @@ def test_watch_is_content_with_the_mesh_on(fake, sample, monkeypatch):
             fake.job_file, fake.status = None, "idle"
     assert agent.watch(d, poll=0, sleep=tick) == "idle"
     assert "M0" not in fake.gcode_log
+
+
+class _Proc:
+    """A timelapse process that has, or has not, stopped already."""
+    def __init__(self, code):
+        self.returncode = code
+
+    def poll(self):
+        return self.returncode
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+
+def test_the_timelapse_command_gives_a_back_left_park_as_one_word(monkeypatch):
+    import timelapse
+    import toolchanger
+    seen = {}
+    monkeypatch.setattr(agent.subprocess, "Popen", lambda cmd: seen.update(cmd=cmd) or _Proc(None))
+    agent.start_timelapse("host", "out", park=True, park_at=toolchanger.FRAME_BACK_PARK)
+    # "--park-at -10,150" as two words is read by argparse as an option and stops timelapse.py at once
+    assert "--park-at=-10,150" in seen["cmd"] and "--park-at" not in seen["cmd"]
+    agent.start_timelapse("host", "out", park=True, park_at=toolchanger.FRAME_PARK)
+    assert not any(c.startswith("--park-at") for c in seen["cmd"])       # the brush park is timelapse.py's own
+    assert timelapse.park_distance([{"letter": "X", "machinePosition": -10.0}, {"letter": "Y", "machinePosition": 153.0}],
+                                   toolchanger.FRAME_BACK_PARK) == 3.0
+
+
+def test_print_job_does_not_start_a_print_whose_timelapse_has_stopped(fake, sample, monkeypatch, tmp_path):
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    monkeypatch.setattr(duet_usb, "find_port", lambda: None)
+    monkeypatch.setattr(agent, "watch", lambda d, poll=3.0: "idle")
+    monkeypatch.setattr(agent, "bed_check", lambda job, skip=False, view=None: {"clear": True})
+    monkeypatch.setattr(agent, "start_timelapse", lambda *a, **k: _Proc(2))
+    with pytest.raises(SystemExit, match="timelapse stopped as soon as it started"):
+        agent.print_job(client(fake), sample, 2, "auto", "size", True, str(tmp_path / "tl"), 0, job=str(tmp_path))
+    assert not any(g.startswith("M32") for g in fake.gcode_log)
+    # one that runs: the print starts
+    monkeypatch.setattr(agent, "timelapse_running", lambda proc, wait=4.0: True)
+    monkeypatch.setattr(agent, "start_timelapse", lambda *a, **k: _Proc(0))
+    agent.print_job(client(fake), sample, 2, "auto", "size", True, str(tmp_path / "tl"), 0, job=str(tmp_path))
+    assert any(g.startswith("M32") for g in fake.gcode_log)

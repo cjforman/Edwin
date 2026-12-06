@@ -61,6 +61,7 @@ class FakeDuetState:
         self.gcode_log = []
         self.drop_upload_after = None  # drop the connection after reading N body bytes (leaving a partial file)
         self.upload_headers = []
+        self.globals = {"SafeZ": 65.0}  # the Duet's global variables
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -186,6 +187,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return [{"letter": a, "homed": s.homed, "userPosition": 0.35 if a == "Z" else 100.0} for a in "XYZ"]
         if key == "heat.heaters":
             return [{"current": 25.0, "active": 0, "state": "off"}]
+        if key == "global":
+            return dict(s.globals)
         if key == "move.compensation":
             return {"type": getattr(s, "mesh", "mesh"), "file": "0:/sys/heightmap.csv"}
         if key == "tools":
@@ -234,6 +237,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     s.homed = True
                 elif cmd == "T-1":
                     s.current_tool = -1
+                elif cmd in ("global", "set"):  # "global x = 1" makes one, "set global.x = 1" changes one
+                    name, value = (p.strip() for p in ln.split(" ", 1)[1].split("="))
+                    name = name.replace("global.", "")
+                    if (cmd == "set") != (name in s.globals):
+                        s.replies.append(f"Error: variable {name}")
+                    else:
+                        s.globals[name] = float(value)
                 elif cmd == "echo":
                     s.replies.append(str(getattr(s, "safe_z", 65.0)))
                 elif ln.strip() == "G29":  # probe: a fresh height map
@@ -508,7 +518,7 @@ def test_watch_follows_job_to_the_end(fake, sample, monkeypatch):
 def run_job_paused_then_ended(fake, sample, monkeypatch, tmp_path, aborted):
     monkeypatch.setattr(time, "sleep", lambda s: None)
     monkeypatch.setattr(duet_usb, "find_port", lambda: None)
-    monkeypatch.setattr(agent, "bed_check", lambda job, skip=False: {"clear": True})
+    monkeypatch.setattr(agent, "bed_check", lambda job, skip=False, view=None: {"clear": True})
     real_watch, ticks = agent.watch, {"n": 0}
 
     def sleep(s):

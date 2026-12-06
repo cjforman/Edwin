@@ -54,6 +54,7 @@ means `<parts>/cube30_m3/cube30_m3.T2.gcode`. Paths work too, and
    uploads over USB if the cable is in (1.4 MB in
    11 s) or over Wi-Fi if not (2.3 MB in 16 s), starts the job from the SD
    card, watches it to the end, records a frame per layer from camera 1
+   (the head parked beyond the wire brush, off the right-hand edge of the bed, for each one)
    into `<parts>/cube30_m3/timelapse/` and writes an MP4, and logs every
    command it sent to `<parts>/cube30_m3/agent_<stamp>.log`.
 5. The session reports what happened, listing every command sent to the
@@ -96,7 +97,50 @@ reference or a camera the check is logged and the print goes on).
 profile is rewritten as `<name>.T<tool>.gcode` (camera tool parked, print
 tool heated, picked and wiped four passes over the wire brush, the height
 map loaded after that, parked again at the end) and checked for tool,
-heater, bed-area and height problems. `--port none` forces the Wi-Fi path;
+heater, bed-area and height problems. Sliced G-code also gets the
+timelapse parks (`toolchanger.frame_parks`, added when slicing and, to a
+file without them, before the upload): after the Z move of every layer
+change the head goes to the official timelapse park, beyond the wire
+brush (checked for T2 only, so a job for another tool gets no parks). In
+order: retract 0.6 mm at the print; travel to the staging point, level
+with the brush and still over the bed (T2's nozzle at X280 Y167.4,
+machine X258.1 Y123.1); out along X only through the brush to the park
+(nozzle at X341.5 Y167.4, machine X319.6 Y123.1, off the bed); prime the
+0.6 mm back there, slowly, so that the prime is the stand for the frame;
+back along X only through the brush, which wipes the primed nozzle; then
+straight to where the layer starts, printing at once with no prime at the
+print. Z stays at the new layer's height throughout, and the servo wiper
+beside the brush is not used (its arm would hit the stage). The stand is
+the Duet's `global.frameDwell` in milliseconds (200 in a file printed
+without it): the prime's feed rate is worked out from it at every park.
+`print` sets it (`--frame-dwell MS`) and
+`python agent.py HOST frame-dwell MS` changes it while a job runs.
+`timelapse.py --park` asks for the frame as soon as the carriage is
+within 1 mm of the park (`--park-near MM`), once per change of Z. About
+4 s a layer, which the estimate adds to the slicer's time. Where the
+slicer retracts at a layer change itself, it also primes at the print,
+and the stand is a plain dwell. `--frame-retract 0` (written into the
+file, so it needs a fresh slice) gives a park with no retract and no
+prime.
+
+That is the park of a job without a priming wall. Slicing an OpenSCAD or
+STL part adds one (owner, 2026-12-06; `--no-prime-wall` leaves it out, and
+so does a part with no room for it): a narrow wall 15 mm long and as tall
+as the part, on a foot, beside the part on the line towards the back-left
+park and 16 mm clear of it (`<name>.walled.scad` and `<name>.walled.stl`
+in the job folder are the model that is sliced, with `--dont-arrange`).
+The slicer prints it as a second part, with the profile's brim, first in
+every layer; the check counts the layers where it is not first and the
+agent warns. A job with the wall parks at the back left (machine X-10
+Y150, T2's nozzle over the bed's back-left corner), not at the brush: the
+slicer retracts at the end of each layer, the head goes straight to the
+park, stands for a plain dwell of `global.frameDwell`, and comes back to
+the wall, where the slicer's own prime lands. Nothing is primed at the
+park or on the part, and the wall takes whatever the nozzle oozed on the
+trip. About 2.5 s a layer. With `--timelapse`, the timelapse is started
+before the print and the print is not started if it stops at once.
+`--view FILE` names camera settings other than `cam1_print_view.json`
+(the flood-light view). `--port none` forces the Wi-Fi path;
 `--port COM6` names the cable. `--timelapse` with no argument records into
 `<job>/timelapse/`.
 
@@ -194,7 +238,9 @@ settings trailer, so for a USB-uploaded job RRF reports no layer number,
 no layer count and no print-time estimate (`job.layer` stays null). The
 watch loop and the timelapse therefore go by Z: the watch line shows
 `z 18.35` instead of `layer 92/149`, and `timelapse.py` takes a frame at
-every change of Z while printing. `--port none` forces the Wi-Fi upload
+every change of Z while printing (or, for a job with the timelapse parks,
+each time the head stands at the park: those are moves, not comments, and
+survive `M28`). `--port none` forces the Wi-Fi upload
 when you want the Duet's own layer and time figures.
 
 ### The chunked Wi-Fi path, removed
@@ -298,23 +344,142 @@ estimate (1:46, 13.3 g) in its own folder.
   printer; the completed side is from the 3.5.4 source and awaits a finished
   print.
 
-Offline: `python -m pytest tests` (55 tests, about 50 s) covers resets,
+* 2026-12-05, the head out of the picture. The timelapse shot each frame
+  at the layer change with the tool wherever it was, over the part. Now
+  the job parks the carriage at the axis minima (machine X-35 Y-49, read
+  from the Duet that day; with T2 on, the nozzle is about 13 mm left of
+  the bed and 5 mm in front of it) after the Z move of each layer change
+  and holds it 3 s (`toolchanger.frame_parks`), and `timelapse.py --park`
+  shoots when `move.axes` puts the carriage there and
+  `move.currentMove.requestedSpeed` is 0. The slicer has retracted by
+  then; where it has not, the park retracts and primes again. Written
+  with a print running, so not yet seen on the printer: watch the first
+  parks of the next print (the first is at first-layer height) and the
+  timelapse log, which says when a frame arrived after the head had left.
+
+* 2026-12-05, later: the official timelapse park is machine X-10 Y150.
+  The corner above was the wrong one. Camera 1 looks from the front-right
+  corner of the bed (its picture shows the bed rulers, X300 Y0 nearest the
+  lens), so the axis minima put the gantry beam between the lens and the
+  part. With the owner at the printer and the flood light on, T2 was
+  picked up cold, put 2 mm above the plate and walked back and left in
+  steps, a picture at each: at machine X-11.6 Y150.95 the head sits along
+  the top edge of the frame and shadows only the back-left corner of the
+  plate. X-10 Y150 is inside what was tried; Y150 is the line the
+  tool-change macros run along in front of the docked tools. The nozzle is
+  then over the bed at about X11.9 Y194.3, so a part in that corner has
+  the nozzle standing on it (`prepared_gcode` warns). The clearance was
+  judged by eye for T2 only.
+  Timing, measured the same day: a poll of the Duet costs 0.17 s
+  (`state.status` 77 ms, `move.axes` 25 ms, `move.currentMove` 64 ms). The
+  Jetson answers a capture only once it has read the frame
+  (`cam_server.do_capture`), so that answer is the acknowledgement: 0.2 to
+  0.3 s after the request under steady light (flood, or the ring already
+  lit), 2.65 s when the ring is flashed for the shot (0.6 s settle and ten
+  frames flushed at 8 fps), then 0.53 s to send the picture and 1.4 s to
+  switch the ring off. So 3000 ms was too short for the flash, and the
+  file default is now 3500; under steady light about 1000 ms should do.
+  The dwell reads `global.frameDwell` at each park
+  (`G4 P{exists(global.frameDwell) ? global.frameDwell : 3500}`, tried on
+  the Duet: 3500 gave 3.8 s, 1000 gave 1.2 s), `timelapse.py` asks for the
+  frame before anything else and records, per frame, the time to the
+  Jetson's answer and whether the head was still parked then
+  (`<job>/timelapse/frames.jsonl`). The dwell is to be tuned on the next
+  print: `documents/PLAN_frame_dwell_tuning.md`. Setting camera 1 to
+  30 fps in the print crop left the camera server silent for some seconds;
+  it came back and SymbolicTM's settings were restored. Do not try it
+  during a print.
+
+* 2026-12-05, evening: the park seen on a print and the dwell tuned.
+  `dwell_tune_tube` (a 40 mm square tube, 74 layers, 3.7 g) printed under
+  the flood light with no ring, 42:40 against the slicer's 35:36. All 74
+  frames show the head parked at the top left and the plate clear. A
+  sub-agent stepped `global.frameDwell` down while it ran: 2000, 1500,
+  1200, 1000 and 800 ms each gave five frames of five with the head still
+  parked when the Jetson had the picture; 600 failed that test on its
+  fourth frame; 700 then held ten in a row and failed once in the 45
+  frames it ran for. The pictures of both failures look right, since the
+  exposure ends before the Jetson answers. The Jetson had each frame 0.37
+  to 0.56 s after the poll that found the head parked. The default is now
+  800 ms, and a park costs about 3.3 s a layer (2.3 s of it the trip).
+  The record is `dwell_tune_tube/timelapse/dwell_tuning.md` in the parts
+  folder. Seen on the part: bits hang off the corner where the head leaves
+  and returns. The profile does not retract at a layer change, so the park
+  retracts and primes standing on that corner; the fixes to try (return to
+  the layer's start, a small Z lift, a longer retract) are planned in
+  `documents/PLAN_frame_dwell_tuning.md` and not built.
+
+* 2026-12-05, night: out and back, no dwell, no retract. `outback_tube`
+  (the same tube on a cleared bed) printed with
+  `--frame-dwell 0 --frame-retract 0 --park-near 60`, 41:51. The park is
+  `G53 G1 X-10 Y150`, `M400`, `G4 P0` and the slicer's own travel to the
+  layer's start. All 74 frames were taken with the head within 60 mm of
+  the park; the Jetson had each 0.24 to 0.49 s after the poll that found
+  it there, with the head then 0 to 34.5 mm from the park (under 15 mm in
+  73 of 74). Of the 29 pictures looked at, including the 34.5 mm one,
+  every one shows the tube clear and the plate sharp; the other 45 were
+  judged on the numbers. The dwell was never raised. Seen in the
+  pictures: fine strings across the tube's opening at the end and a small
+  nub at its left corner from about layer 30. The record is
+  `outback_tube/timelapse/dwell0_review.md` in the parts folder. The
+  owner's verdict on the corner, and whether the trip can stop short of
+  the park, are open.
+
+* 2026-12-05, late: the brush park printed, and the priming wall built.
+  `brush_tube` (the same tube) completed in 44:03 with the park beyond
+  the wire brush and the prime made there as a 0.5 s stand: 1.8 s a layer
+  more than the trip to the back left, 4.1 s a park in all. All 74 frames
+  were taken with the head at the park by the Duet's account, and the
+  whole plate is clear in them. But the head is out of place in 24 of the
+  74, by up to 67 pixels (`assets/timelapse_park_20261205/head_shift.py`
+  measures it): every one of those was asked for 2 mm or more before the
+  head arrived, and the 25 asked for within 2 mm are all in place. The
+  camera exposes soon after it is asked, so the frame is now asked for
+  within 1 mm of the park (`toolchanger.FRAME_SHOT_NEAR`). On the part,
+  from the pictures: no strings across the opening; thin threads lying on
+  the plate at the front left and one at the back right; a small bump on
+  the right wall near the back-right corner from about layer 65. The
+  owner saw the skirt catch the nozzle's drop and grow a little pile that
+  wiped it on later returns, and judged the print clean. From that came
+  the priming wall (`--prime-wall`, above), built and tested offline, not
+  yet printed. The servo wiper by the brush is not used. The record is
+  `brush_tube/timelapse/brush_review.md` in the parts folder.
+
+* 2026-12-06, after midnight: the priming wall, twice. First as lines the
+  park printed itself, out and back at each layer change (`wall_tube`, 10
+  layers, 200 ms dwell): the part came out better, the head stood in the
+  same place in all ten frames at 200 ms (now the default), but the wall
+  did not stick and was pulled off the plate. Then as a part of the
+  sliced model, on a foot, with the slicer's brim, on the back-left side
+  with the park back there (`objwall_tube`, 10 layers): completed, wall
+  and tube both whole, and the owner adopted it ("lock it in"). That
+  print has no timelapse: `timelapse.py` stopped on its new `--park-at`
+  option (a value starting with "-" given as a separate word), and the
+  agent printed on regardless. Fixed, and a print whose timelapse was
+  asked for and stops at once is no longer started. `bed_before.jpg` and
+  `bed_after.jpg` in the job folder are the only pictures of it. Still to
+  see on a print: the frames from the back-left park with the wall, and a
+  tall part.
+
+Offline: `python -m pytest tests` (79 tests, about 50 s) covers resets,
 expired sessions, Wi-Fi uploads with dropped connections, USB, the watch
-loop, the job folders, fit and estimate, the timelapse's layer detection,
+loop, the job folders, fit and estimate, the timelapse's layer detection
+and its parks,
 the park check, the night heat-off, the brush wipe, the mesh rules, and, when the tools are installed, OpenSCAD rendering,
 slicing with the presets and a Blender render.
 
 Not yet done: the `/part` skill driven by a fresh session typing `/part`.
-Lighting: the timelapse and the bed check use `cam1_print_view.json`,
-which since 2026-10-29 flashes the Jetson's read ring (its power switch is
-separate) for each shot, about two seconds a layer with the ring aimed at
-the print, and exposes 100 ms at gain 2 for a dark room; under the flood
-light use 15 ms, gain 1. `python jetson_cam.py light on` keeps it lit.
-Found on 2026-10-29 evening: the ring must sit on the frame, not on the
-bed (the bed drops as the print grows) and just outside the camera's
-view, or it flares; lit from the front left it gives the bed about 40
-of 255 and the parts about 70. The Jetson acknowledges ring commands
-whether or not the ring has power, so check by eye once. A timelapse
+Lighting: Edwin does not use the Jetson's read ring (owner, 2026-12-05).
+The ring is on the camera tool, so during a print it only backlights the
+scene and throws a shadow, and flashing it cost 2.65 s a frame. The
+timelapse and the bed check rely on the room light or the flood light,
+which Edwin cannot switch: someone has to leave a light on for a
+timelapse. `cam1_print_view.json` is set for the flood light (15 ms,
+gain 1, no `led` block); `--view FILE` names other settings for a dimmer
+room. From 2026-10-29 to 2026-12-05 the view flashed the ring for each
+shot (100 ms, gain 2); the code still flashes it for a view that has a
+`led` block, and `python jetson_cam.py light off` turns off a ring left
+on. A timelapse
 restarted into the same folder continues the frame numbering and makes
 one MP4 of the whole set; stopping one by killing it leaves a dead
 puller on the Jetson that steals alternate frames for twenty minutes. The `printagent` env needs

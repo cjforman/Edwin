@@ -51,8 +51,14 @@ class JetsonCam:
             raise TimeoutError(f"no reply to {payload.get('cmd')}")
         return json.loads(self.cmd.recv_string())
 
-    def grab(self, led=None, off_after=True):
+    def grab(self, led=None, off_after=True, on_ack=None):
         """Return (frame_name, image) from this camera; image is an HxWxC uint8 array.
+
+        The server answers the capture request only once it has read the
+        frame from the camera (cam_server.do_capture), so that reply is the
+        acknowledgement that the picture exists; the picture itself comes
+        over afterwards (about half a second). ``on_ack`` is called at the
+        reply, for a caller that needs to know when the scene may move again.
 
         With `led` (a ring block such as {"lit": 12, "level": 1.0, "rgb":
         [255, 255, 255]}) the capture request carries it: the server lights
@@ -71,6 +77,8 @@ class JetsonCam:
         ack = self._send(capture)
         if not ack.get("ok"):
             raise RuntimeError(f"capture failed: {ack}")
+        if on_ack:
+            on_ack()
         name = ack["frame_name"]
         self._send({"cmd": "get_frame", "frame_name": name, "id": req_id})
         deadline = time.time() + self.timeout_s
