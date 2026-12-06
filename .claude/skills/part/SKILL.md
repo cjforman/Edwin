@@ -96,7 +96,11 @@ whichever the command wants); a path works too.
    says the head has reached the park (`global.frameAt`), and each line
    of `timelapse/frames.jsonl` says whether the head was still held
    there when the picture was taken (`parked_at_ack`); after a print,
-   report how many frames say `false` or `null`. With `--timelapse` the
+   report how many frames say `false` or `null`. The movie,
+   `timelapse/timelapse.mp4`, is H.264 that phones and WhatsApp play, and
+   leaves out the frames that say `false`; if the log says the movie is
+   MPEG-4 (no ffmpeg found), say so, because WhatsApp will not play it.
+   `python timelapse.py remake <job>/timelapse` makes it again. With `--timelapse` the
    print is not started if the timelapse does not run. Edwin does not
    use the ring light: the room or flood light must be on for the
    pictures. Edwin homes the printer if it is not (refused with a tool

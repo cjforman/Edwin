@@ -48,12 +48,28 @@ A missed frame (the Jetson pushes frames round-robin to every connected
 puller, including a client that died without closing, for some twenty
 minutes) is retried once.
 
+The movie, OUT_DIR/timelapse.mp4, is made with ffmpeg (find_ffmpeg) as
+H.264 with a silent sound track, 1280 wide, which phones and WhatsApp play;
+without ffmpeg it is OpenCV's MPEG-4, which WhatsApp refuses, and the log
+says so. A frame whose record says the head had been released before the
+Jetson had the picture is left out of the movie (movie_frames): a request
+to the Duet or the Jetson that times out and is sent again holds the
+picture up for 3 to 5 s, the head stands for 0.8 s, and such a frame can
+show the head over the part (two did on teeth_collars' second print). The
+file stays in OUT_DIR/frames. ``remake`` in place of the printer's address
+makes the movie again from the frames in OUT_DIR, with no printer and no
+camera.
+
   python timelapse.py 192.168.1.14 OUT_DIR [--fps 12] [--park]
+  python timelapse.py remake OUT_DIR [--fps 12] [--movie NAME.mp4]
 """
 import argparse
 import glob
 import json
 import os
+import shutil
+import subprocess
+import sys
 import time
 
 import cv2
@@ -71,18 +87,128 @@ def stamp(img, text):
     return img
 
 
-def make_video(frames_dir, out, fps):
+MOVIE_WIDTH = 1280  # px: the movie is scaled down to this width (the frames on disk stay as taken)
+
+
+def find_ffmpeg():
+    """The ffmpeg to encode the movie with, or None.
+
+    In order: the EDWIN_FFMPEG environment variable, ffmpeg on the PATH, the
+    one in this Python's own conda environment, and then the one in any
+    conda environment beside it (the printagent env has none of its own;
+    ``conda install -n printagent -c conda-forge ffmpeg`` would give it one).
+    """
+    named = os.environ.get("EDWIN_FFMPEG")
+    if named:
+        return named if os.path.exists(named) else None
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    exe = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
+    sub = os.path.join("Library", "bin", exe) if os.name == "nt" else os.path.join("bin", exe)
+    own = os.path.join(sys.prefix, sub)
+    if os.path.exists(own):
+        return own
+    others = sorted(glob.glob(os.path.join(os.path.dirname(sys.prefix), "*", sub)))
+    return others[0] if others else None
+
+
+def movie_frames(frames_dir, records=None):
+    """(the frames that go into the movie, in order; the names of those left out).
+
+    A frame is left out when its record in frames.jsonl (``records``) says
+    the head had been released from the park before the Jetson had the
+    picture (``"parked_at_ack": false``): the request was held up, and the
+    picture may show the head over the part (teeth_collars' second print,
+    2026-12-06: four such frames of 139, two with the head in them, each
+    after a request to the Duet or the Jetson that timed out and was sent
+    again). The file stays in the frames folder.
+    """
+    late = set()
+    if records and os.path.exists(records):
+        with open(records, encoding="utf-8") as f:
+            for ln in f:
+                try:
+                    r = json.loads(ln)
+                except ValueError:
+                    continue
+                if r.get("parked_at_ack") is False and r.get("file"):
+                    late.add(r["file"])
     paths = sorted(glob.glob(os.path.join(frames_dir, "layer_*.jpg")))
+    return ([p for p in paths if os.path.basename(p) not in late],
+            [os.path.basename(p) for p in paths if os.path.basename(p) in late])
+
+
+def make_video(frames_dir, out, fps, records=None, ffmpeg="find"):
+    """Write the movie of the frames to ``out``; returns {"file", "codec", "frames", "left_out"} or None.
+
+    ``codec`` is "h264", "mp4v", or None when ``out`` could not be written
+    (open in a player: ``--movie NAME`` writes beside it).
+
+    With ffmpeg (find_ffmpeg) the movie is one that phones and WhatsApp
+    play: H.264 (main profile, yuv420p), MOVIE_WIDTH wide with even sides,
+    a silent AAC track, and the index at the front of the file. Without
+    ffmpeg it is OpenCV's MPEG-4 ("mp4v"), which WhatsApp refuses; the
+    result says which. The last frame is held for two seconds.
+    """
+    paths, left_out = movie_frames(frames_dir, records)
     if not paths:
         return None
+    exe = find_ffmpeg() if ffmpeg == "find" else ffmpeg
+    result = {"file": out, "frames": len(paths), "left_out": left_out}
+    if exe:
+        cmd = [exe, "-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", str(fps), "-c:v", "mjpeg", "-i", "-",
+               "-f", "lavfi", "-i", "anullsrc=channel_layout=mono:sample_rate=44100",
+               # JPEG frames are full-range colour; phones expect the video range, so it is converted
+               "-vf", f"scale='min({MOVIE_WIDTH},iw)':-2:in_range=full:out_range=tv,format=yuv420p",
+               "-c:v", "libx264", "-profile:v", "main", "-pix_fmt", "yuv420p", "-color_range", "tv",
+               "-crf", "23", "-preset", "medium", "-c:a", "aac", "-b:a", "32k",
+               "-shortest", "-movflags", "+faststart", out]
+        try:
+            proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            try:
+                for p in paths + [paths[-1]] * (fps * 2):  # hold the last frame for 2 s
+                    with open(p, "rb") as f:
+                        proc.stdin.write(f.read())
+                proc.stdin.close()
+            except OSError:
+                pass  # ffmpeg stopped early: its own message says why
+            err = proc.stderr.read().decode("utf-8", "replace").strip()
+            if proc.wait() == 0 and os.path.exists(out) and os.path.getsize(out):
+                return dict(result, codec="h264")
+            result["ffmpeg_error"] = err[-300:]
+        except OSError as e:
+            result["ffmpeg_error"] = str(e)
     h, w = cv2.imread(paths[0]).shape[:2]
     vw = cv2.VideoWriter(out, cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
+    if not vw.isOpened():  # the file cannot be written at all (open in a player, as a rule)
+        return dict(result, codec=None)
     for p in paths:
         vw.write(cv2.imread(p))
     for _ in range(fps * 2):  # hold the last frame for 2 s
         vw.write(cv2.imread(paths[-1]))
     vw.release()
-    return out
+    return dict(result, codec="mp4v")
+
+
+def say_video(say, video):
+    """Tell what make_video made, in the log's words."""
+    if not video:
+        say("video: none (no frames)")
+        return
+    if video["codec"] is None:
+        say(f"video: NOT written, {video['file']} could not be opened for writing (is it open in a player?); "
+            f"`python timelapse.py remake OUT_DIR --movie other_name.mp4` makes it beside the old one"
+            + (f"; ffmpeg said: {video['ffmpeg_error']}" if video.get("ffmpeg_error") else ""))
+        return
+    say(f"video: {video['file']} ({video['frames']} frames, "
+        + ("H.264, plays on phones and WhatsApp" if video["codec"] == "h264" else
+           "MPEG-4: WhatsApp will NOT play it; no ffmpeg was found (set EDWIN_FFMPEG, or install ffmpeg in "
+           "this conda environment)" + (f"; ffmpeg said: {video['ffmpeg_error']}" if video.get("ffmpeg_error") else ""))
+        + ")")
+    if video["left_out"]:
+        say(f"  left out of the video, {len(video['left_out'])} frame(s) taken after the head had been released "
+            f"from the park (they may show the head; the files are in frames/): {', '.join(video['left_out'])}")
 
 
 def layer_changed(layer, last_layer, z, last_z, min_dz=0.02):
@@ -190,6 +316,8 @@ def main():
     ap.add_argument("host")
     ap.add_argument("out")
     ap.add_argument("--fps", type=int, default=12)
+    ap.add_argument("--movie", default="timelapse.mp4", metavar="NAME",
+                    help="the movie's file name in OUT_DIR (for a remake while the old one is open in a player)")
     ap.add_argument("--poll", type=float, default=2.0)
     ap.add_argument("--view", default=os.path.join(HERE, "cam1_print_view.json"),
                     help="camera 1 settings for the print view (crop, exposure, gain, frame rate), merged over SymbolicTM's")
@@ -209,6 +337,9 @@ def main():
         print(text, flush=True)
         with open(os.path.join(a.out, "timelapse.log"), "a", encoding="utf-8") as f:
             f.write(f"{time.strftime('%H:%M:%S')} {text}\n")
+    if a.host == "remake":  # the movie again from the frames in OUT_DIR: no printer, no camera
+        say_video(say, make_video(frames, os.path.join(a.out, a.movie), a.fps, os.path.join(a.out, "frames.jsonl")))
+        return
     with open(os.path.join(HERE, "imagingParams_symbolictm.json")) as f:
         base = json.load(f)
     with open(a.view) as f:
@@ -233,10 +364,16 @@ def main():
     try:
         while True:
             t_poll = time.time()
+            shot = None
             try:
-                if a.park:  # the job's signal comes first; the status is asked once a second
+                if a.park:
+                    # the job's signal comes first, and the frame is asked for at once: the head is there only
+                    # for the stand, so nothing else is asked of the Duet in between (the status, asked once a
+                    # second, waits for the next poll: a request that is dropped costs five seconds)
                     arrived, last_at = park_signal(d.model("global", "d99vn"), last_at)
-                if not a.park or status is None or t_poll - status_at >= 1.0:
+                    if arrived > 0:  # the job has said so, after its M400: never the carriage's position alone
+                        shot = park_shot(cam, led, d, t_poll, last_at)
+                if shot is None and (not a.park or status is None or t_poll - status_at >= 1.0):
                     status, status_at = d.model("state.status", ""), t_poll
                 if not a.park:
                     z = z_of(d.model("move.axes", "d99vn"))
@@ -264,11 +401,9 @@ def main():
                         say("reconnect failed:", e2)
                 time.sleep(poll)
                 continue
-            shot, dwell = None, None
+            dwell = None
             if a.park:
-                due = arrived > 0  # the job has said so, after its M400: never the carriage's position alone
-                if due and not done:
-                    shot = park_shot(cam, led, d, t_poll, last_at)  # first of all: the head is there only briefly
+                due = shot is not None
                 if due or done:
                     try:  # the stamp's Z, layer and temperatures, and the dwell in force
                         z = z_of(d.model("move.axes", "d99vn"))
@@ -302,8 +437,8 @@ def main():
                     record.update(park=last_at, ack_s=shot["ack_s"], parked_at_ack=shot["parked_at_ack"],
                                   dwell_ms=dwell)
                     held = {True: "the head was still held at the park then, so it is not in the picture",
-                            False: "the head had been released by then: the picture is very likely good, not certain "
-                                   "(a longer dwell makes it certain)",
+                            False: "the head had been released by then: the picture may show the head, and it is "
+                                   "left out of the video",
                             None: "whether the head was still at the park then is not known"}[shot["parked_at_ack"]]
                     say(f"  park {last_at}, frame {record.get('file')}: asked for when the job said the head had "
                         f"arrived; the Jetson had it {shot['ack_s']} s later; {held}; dwell "
@@ -318,8 +453,8 @@ def main():
                 break
             time.sleep(poll)
     finally:
-        video = make_video(frames, os.path.join(a.out, "timelapse.mp4"), a.fps)
-        say("video:", video)
+        say_video(say, make_video(frames, os.path.join(a.out, a.movie), a.fps,
+                                  os.path.join(a.out, "frames.jsonl")))
         if led:
             try:
                 cam.light({"off": True})

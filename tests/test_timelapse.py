@@ -198,3 +198,144 @@ def test_a_frame_whose_park_could_not_be_checked_says_so(tmp_path, monkeypatch):
     shots, asked, records, log = _run_park_mode(tmp_path, monkeypatch, script)
     assert shots == [1, 2] and [r.get("parked_at_ack") for r in records] == [None, None]
     assert "whether the head was still at the park then is not known" in log
+
+
+def _frames_folder(tmp_path, acks):
+    """A timelapse folder of small frames, one for each entry of ``acks`` (its parked_at_ack), and their records."""
+    import json
+
+    import cv2
+    import numpy as np
+
+    frames = tmp_path / "frames"
+    frames.mkdir()
+    lines = []
+    for i, ack in enumerate(acks, start=1):
+        name = f"layer_{i:04d}_L{i:03d}.jpg"
+        img = np.full((240, 320, 3), 40 + 10 * i, np.uint8)
+        cv2.putText(img, str(i), (20, 200), cv2.FONT_HERSHEY_SIMPLEX, 4, (255, 255, 255), 6)
+        cv2.imwrite(str(frames / name), img)
+        lines.append(json.dumps({"seq": i, "file": name, "park": i, "parked_at_ack": ack}))
+    lines.insert(1, "not json: a line cut short when the timelapse was killed")
+    (tmp_path / "frames.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return str(frames), str(tmp_path / "frames.jsonl")
+
+
+def test_a_frame_taken_after_the_head_was_released_is_left_out_of_the_movie(tmp_path):
+    # teeth_collars' second print, 2026-12-06: four of 139 frames came 3 to 5 s late, after a request that timed
+    # out and was sent again, and two of them show the head over the part. The record says which: false.
+    frames, records = _frames_folder(tmp_path, [True, False, None, True, False])
+    paths, left_out = timelapse.movie_frames(frames, records)
+    assert [os.path.basename(p) for p in paths] == ["layer_0001_L001.jpg", "layer_0003_L003.jpg", "layer_0004_L004.jpg"]
+    assert left_out == ["layer_0002_L002.jpg", "layer_0005_L005.jpg"]
+    assert len(os.listdir(frames)) == 5    # the files themselves stay
+    # with no records (a timelapse from before 2026-12-06) every frame goes in
+    assert len(timelapse.movie_frames(frames)[0]) == 5
+    assert len(timelapse.movie_frames(frames, str(tmp_path / "none.jsonl"))[0]) == 5
+
+
+def _boxes(data):
+    """The names of an MP4's top-level boxes, in the order they are in the file."""
+    import struct
+
+    names, at = [], 0
+    while at + 8 <= len(data):
+        size, name = struct.unpack(">I4s", data[at:at + 8])
+        if size == 1:
+            size = struct.unpack(">Q", data[at + 8:at + 16])[0]
+        names.append(name.decode("latin1"))
+        if size < 8:
+            break
+        at += size
+    return names
+
+
+def test_with_ffmpeg_the_movie_is_one_that_whatsapp_plays(tmp_path):
+    if not timelapse.find_ffmpeg():
+        pytest.skip("no ffmpeg on this machine")
+    import cv2
+
+    frames, records = _frames_folder(tmp_path, [True, False, True, True])
+    out = str(tmp_path / "movie.mp4")
+    video = timelapse.make_video(frames, out, 12, records)
+    assert video == {"file": out, "codec": "h264", "frames": 3, "left_out": ["layer_0002_L002.jpg"]}
+    data = open(out, "rb").read()
+    assert b"avc1" in data and b"mp4a" in data      # H.264 picture, and a sound track (silent AAC)
+    boxes = _boxes(data)
+    assert boxes[0] == "ftyp" and boxes.index("moov") < boxes.index("mdat")    # the index first: it plays as it arrives
+    cap = cv2.VideoCapture(out)
+    try:
+        assert int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) == 3 + 12 * 2    # the last frame held for two seconds
+        assert int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) == 320           # a small frame is not scaled up
+    finally:
+        cap.release()
+    said = []
+    timelapse.say_video(said.append, video)
+    assert "plays on phones and WhatsApp" in said[0] and "layer_0002_L002.jpg" in said[1]
+
+
+def test_a_wide_frame_is_scaled_down_to_the_movies_width(tmp_path):
+    if not timelapse.find_ffmpeg():
+        pytest.skip("no ffmpeg on this machine")
+    import cv2
+    import numpy as np
+
+    frames = tmp_path / "frames"
+    frames.mkdir()
+    cv2.imwrite(str(frames / "layer_0001_L001.jpg"), np.full((1200, 1600, 3), 90, np.uint8))
+    out = str(tmp_path / "movie.mp4")
+    assert timelapse.make_video(str(frames), out, 12)["codec"] == "h264"
+    cap = cv2.VideoCapture(out)
+    try:
+        assert (int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))) == (1280, 960)
+    finally:
+        cap.release()
+
+
+def test_without_ffmpeg_the_movie_is_mpeg4_and_the_log_says_whatsapp_will_not_play_it(tmp_path):
+    frames, records = _frames_folder(tmp_path, [True, True])
+    out = str(tmp_path / "movie.mp4")
+    video = timelapse.make_video(frames, out, 12, records, ffmpeg=None)
+    assert video["codec"] == "mp4v" and video["frames"] == 2 and os.path.getsize(out) > 0
+    said = []
+    timelapse.say_video(said.append, video)
+    assert "WhatsApp will NOT play it" in said[0] and len(said) == 1
+
+
+def test_an_ffmpeg_that_fails_falls_back_to_mpeg4_and_says_why(tmp_path):
+    frames, records = _frames_folder(tmp_path, [True, True])
+    out = str(tmp_path / "movie.mp4")
+    video = timelapse.make_video(frames, out, 12, records, ffmpeg=str(tmp_path / "no_such_ffmpeg.exe"))
+    assert video["codec"] == "mp4v" and video["ffmpeg_error"] and os.path.getsize(out) > 0
+
+
+def test_no_frames_no_movie(tmp_path):
+    (tmp_path / "frames").mkdir()
+    assert timelapse.make_video(str(tmp_path / "frames"), str(tmp_path / "movie.mp4"), 12) is None
+    said = []
+    timelapse.say_video(said.append, None)
+    assert said == ["video: none (no frames)"]
+
+
+def test_find_ffmpeg_takes_the_one_named_in_the_environment(tmp_path, monkeypatch):
+    named = tmp_path / "ffmpeg.exe"
+    named.write_bytes(b"")
+    monkeypatch.setenv("EDWIN_FFMPEG", str(named))
+    assert timelapse.find_ffmpeg() == str(named)
+    monkeypatch.setenv("EDWIN_FFMPEG", str(tmp_path / "gone.exe"))    # named, and not there: none, not another one
+    assert timelapse.find_ffmpeg() is None
+
+
+def test_remake_makes_the_movie_again_from_the_frames_with_no_printer_and_no_camera(tmp_path, monkeypatch):
+    frames, records = _frames_folder(tmp_path, [True, False, True])
+
+    def never(*a, **kw):
+        raise AssertionError("remake talks to nothing")
+
+    monkeypatch.setattr(timelapse.duet, "Duet", never)
+    monkeypatch.setattr(timelapse.jetson_cam, "JetsonCam", never)
+    monkeypatch.setattr(sys, "argv", ["timelapse.py", "remake", str(tmp_path), "--movie", "share.mp4"])
+    timelapse.main()
+    assert (tmp_path / "share.mp4").stat().st_size > 0 and not (tmp_path / "timelapse.mp4").exists()
+    log = (tmp_path / "timelapse.log").read_text()
+    assert "share.mp4 (2 frames" in log and "left out of the video, 1 frame(s)" in log

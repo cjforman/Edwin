@@ -197,6 +197,26 @@ estimate; `frame-dwell MS` lowers it, at the price of records that say
 `false`. A file whose parks do not signal
 (sliced before 2026-12-06) is refused: slice the model again.
 
+**The movie.** `<job>/timelapse/timelapse.mp4` is made with ffmpeg as
+H.264 (main profile, yuv420p in the video colour range), 1280 wide, with
+a silent sound track and the index at the front of the file: the form
+phones and WhatsApp play. `timelapse.find_ffmpeg` takes the one named in
+`EDWIN_FFMPEG`, then `ffmpeg` on the PATH, then the one in this conda
+environment, then the first one in a conda environment beside it (the
+`printagent` env has none of its own, so today it is another env's).
+Without ffmpeg the movie is OpenCV's MPEG-4, which WhatsApp refuses, and
+the log says so in as many words. A frame whose record says
+`"parked_at_ack": false` is left out of the movie and named in the log;
+the picture stays in `timelapse/frames/`. The movie can be made again
+from the frames at any time, with no printer and no camera:
+
+```
+python timelapse.py remake <job>/timelapse [--fps 12] [--movie other_name.mp4]
+```
+
+`--movie` writes under another name, for when the old file is open in a
+player and cannot be replaced.
+
 With `--timelapse`, the timelapse is started
 before the print and the print is not started if it stops at once.
 `--view FILE` names camera settings other than `cam1_print_view.json`
@@ -204,7 +224,7 @@ before the print and the print is not started if it stops at once.
 `--port COM6` names the cable. `--timelapse` with no argument records into
 `<job>/timelapse/`.
 
-**Changing Edwin.** Edit here, run `python -m pytest tests -q` (98 tests,
+**Changing Edwin.** Edit here, run `python -m pytest tests -q` (106 tests,
 about 50 s; the OpenSCAD, PrusaSlicer and Blender ones skip where those
 are missing), commit, push. The parts folder is never touched by git and
 this repo never holds a part, a credential or the home network's name
@@ -541,10 +561,35 @@ estimate (1:46, 13.3 g) in its own folder.
   frame recorded `true` would show it is not). The bed check was skipped
   on that print: `calib/cam1_bed_empty.jpg` does not exist.
 
-Offline: `python -m pytest tests` (98 tests, about 50 s) covers resets,
+* 2026-12-06, midday: `teeth_collars` printed again (09:20 to 10:48)
+  with the fixes, and the signal held: of 139 park frames 135 are
+  recorded `parked_at_ack: true`, and none of those stands out from its
+  neighbours when the frames are compared
+  (`assets/timelapse_movie_20261206/find_head.py`; `head_frames.jpg`
+  beside it shows frames 63, 64, 71 and 40). Four
+  are recorded `false` (layers 40, 64, 71 and 118), and two of the four
+  (64 and 71) show the head over the part. Each of the four pictures came
+  3.4 to 5.7 s after the head arrived, against a stand of 0.8 s: the
+  agent's own log has a request to the Duet timing out and being sent
+  again at 09:54:27 and 10:06:51 (the Duet client waits 5 s), and 3.4 s
+  is the Jetson's 3 s wait and one more try. So the sequence in the file
+  was right and the picture was late. Changed: the frame is asked for at
+  once after the signal (the once-a-second status request had sat
+  between the two), and a frame recorded `false` is left out of the
+  movie. Not changed: a request that times out at the moment of a park
+  still loses that frame, about three in a hundred here. To lose none
+  the job would have to hold the head until the timelapse says it has
+  the picture; that is the owner's decision and needs a test print. The
+  movie was MPEG-4 part 2, which WhatsApp refuses; it is now H.264 by
+  ffmpeg (above), and `timelapse_whatsapp.mp4` in that job's timelapse
+  folder is the remake (136 frames, 4.3 MB). Not yet seen: that movie
+  played in WhatsApp.
+
+Offline: `python -m pytest tests` (106 tests, about 50 s) covers resets,
 expired sessions, Wi-Fi uploads with dropped connections, USB, the watch
 loop, the job folders, fit and estimate, the timelapse's layer detection,
-its parks and their signal, the priming wall first in every layer,
+its parks and their signal, the movie (H.264 when ffmpeg is found, late
+frames left out, the remake), the priming wall first in every layer,
 the park check, the night heat-off, the brush wipe, the mesh rules, and, when the tools are installed, OpenSCAD rendering,
 slicing with the presets and a Blender render.
 
