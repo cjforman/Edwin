@@ -1,0 +1,47 @@
+Scratch work of 2026-12-06 behind the two-filament plan and the offline build (tests O1 to O6 of
+documents/PLAN_dual_print_tests.md). Nothing here was sent to the printer or the Jetson.
+The scripts' paths point at a session scratch folder that no longer exists. The sliced files they
+made are not kept (G-code, STL and 3MF are never in git); the scripts make them again.
+
+== probes/  (not Edwin code)
+coupon.scad      PLA block and TPU block side by side with a dovetail, one STL per material
+mf.py            two STLs -> a 3MF with one extruder per volume, a three-extruder profile, a slice with
+                 the PrusaSlicer console. Flags try the slicer's own wipe tower, relative E, ooze
+                 prevention, idle temperature, interlocking and labelled objects.
+                 What became of it: prusa.write_project and prusa.multi_profile.
+order.py, seq.py per layer, the order of tools and of what they print (wall, tower, part)
+first.py         where the first extruding move lands after each layer change and each tool change
+towerbox.py      the box the slicer's own wipe tower covers
+runs.py          can each tool's tower be moved to the front of that tool's turn: cuts a layer at the
+                 T line into turns and each turn at the slicer's retracts into blocks.
+                 What became of it: multitool.tower_first.
+worker_probe.py, worker_run.py
+                 the checks the worker ran while writing multitool.py: a two-box model sliced with the
+                 new prusa functions, then tower_first and finish on it, with and without a PLA base
+                 under the TPU tower
+
+== what the probes showed (all of it is in the two plans)
+- The lowest-numbered extruder in use prints first on layer 1 and prints the skirt and the brim.
+- A toolchange_gcode without the literal T[next_extruder] makes the slicer add its own T line.
+- The slicer writes no G1 Z after a tool change in the middle of a layer.
+- The new filament's M106 is written between the tool-change marker and the T line.
+- E is absolute with a G92 E0 after every T; with retract_length_toolchange equal to each filament's
+  retract, the blocks of a turn can be reordered without changing the filament at any height.
+- One tool change a layer; the slicer prints each tool's tower last in its turn.
+
+== the delivered job files (in the parts folder, not here)
+bond_strips    26 of 26 turns off the tool's own tower as sliced, 26 of 26 on it after;
+               14 tool changes; 1:00; T1 tpu 2.2 g, T2 pla 3.3 g; 14 layers
+peel_pad       1 tool change; the TPU tower stands on a PLA column up to 0.75 mm; 5 support segments
+tool_vernier   2 tool changes
+z_ladder       T1 alone, five pads at -0.10, -0.05, 0, +0.05, +0.10 mm; no parks (T1 is not allowed
+               at the parks until P3)
+tool_change_rehearsal   6 tool changes, 7 parks, no extruding move
+Tests at the commit: 170 passed.
+
+== previews/
+OpenSCAD previews of the four parts in standard_parts/, PLA in orange and TPU in grey.
+
+== not kept
+The RepRapFirmware and PrusaSlicer source files read for the plan (theirs, on GitHub), and the
+research agent's page fetches.
