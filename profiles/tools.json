@@ -1,0 +1,8 @@
+{
+ "comment": "What is loaded on each print tool (the owner, 2026-12-06). 'filament' is a preset in this folder; 'standby' is the nozzle temperature in the dock during a two-material job; 'tower_width' is that material's priming tower, mm. 'first' marks the tool that prints first on the plate: the skirt and the brim are in its material. Starting figures: documents/PLAN_dual_print_tests.md section 2.",
+ "tools": {
+  "1": {"material": "tpu", "name": "Hatchbox TPU 95A, black", "filament": "filament_tpu.ini", "standby": 150, "tower_width": 2.49, "colour": [0.12, 0.12, 0.12]},
+  "2": {"first": true, "material": "pla", "name": "Duramic PLA+", "filament": "filament.ini", "standby": 150, "tower_width": 1.67, "colour": [0.85, 0.55, 0.2]}
+ },
+ "bed_two_material": 55
+}

@@ -70,7 +70,8 @@ def stem(path):
     name = os.path.basename(path)
     while True:
         n = re.sub(r"\.(scad|stl|3mf|gcode|png|json|ini|log)$", "", name, flags=re.I)
-        n = re.sub(r"(\.T\d+|\.blender(_layer1)?|\.estimate|\.printer|_below)$", "", n)
+        n = re.sub(r"(\.T\d+(T\d+)*|\.blender(_layer1)?|\.estimate|\.printer|\.multi|\.pla|\.tpu|\.pad\d+|_below)$",
+                   "", n)
         if n == name:
             return name
         name = n
@@ -114,7 +115,8 @@ def resolve(target, exts, tool=2, root=None):
 # what each command's target may be when given as a bare name
 TARGET_EXTS = {
     "render": (".scad",), "preview": (".scad",), "slice": (".scad", ".stl", ".3mf"),
-    "fit": (".stl",), "info": (".stl",), "estimate": (".T2.gcode",), "render-blender": (".T2.gcode",),
+    "fit": (".stl",), "info": (".stl",), "estimate": (".T2.gcode", ".T1T2.gcode"),
+    "render-blender": (".T2.gcode", ".T1T2.gcode"),
 }
 
 
@@ -259,6 +261,9 @@ def estimate(gcode, job=None, root=None, write=True):
                 est[k] = float(val.split(",")[0])
             except ValueError:
                 pass
+    two = re.search(r"\.(T\d+(?:T\d+)+)\.gcode$", gcode)
+    if two:
+        return _estimate_two(est, text, [int(t) for t in re.findall(r"T(\d+)", two.group(1))], gcode, job, root, write)
     m = re.search(r"\.T(\d+)\.gcode$", gcode)
     tool = int(m.group(1)) if m else 2
     problems, summary = toolchanger.check(text, tool)
@@ -282,6 +287,64 @@ def estimate(gcode, job=None, root=None, write=True):
     return est
 
 
+def _estimate_two(est, text, tools, gcode, job, root, write):
+    """The estimate of a job in two materials (<name>.T1T2.gcode): grams for each tool, and the time the
+    slicer does not know about: the tool changes and the timelapse parks."""
+    import agent  # agent imports part
+    import multitool
+    cfg = agent.tools_config()["tools"]
+    loaded = {t: cfg.get(t, {}) for t in tools}
+    problems, summary = multitool.check_multi(text, loaded)
+    m = re.search(r"^; filament used \[g\] = (.+)$", text, re.M)
+    grams = [float(v) for v in m.group(1).split(",")] if m else []
+    est["tools"] = tools
+    est["materials"] = {str(t): loaded[t].get("material", "?") for t in tools}
+    slot = {t: prusa.multi_extruder(loaded, t) - 1 for t in tools}    # where the slicer lists each tool's filament
+    est["filament_g_by_tool"] = {str(t): grams[slot[t]] for t in tools if slot[t] < len(grams)}
+    est["extents"] = {k: summary[k] for k in ("x", "y", "z")}
+    est["extruding_moves"] = sum(summary[t]["extruding_moves"] for t in tools)
+    est["tool_temps"] = {str(t): summary[t]["temp"] for t in tools}
+    est["problems"] = problems
+    est["tool_changes"] = summary["tool_changes"]
+    est["frame_parks"] = summary["frame_parks"]
+    if est.get("time_s"):
+        est["change_s"] = round(est["tool_changes"] * agent.TOOL_CHANGE_S)    # a guess until it is measured
+        est["park_s"] = round(est["frame_parks"] * toolchanger.FRAME_BACK_PARK_S)
+        est["time_s"] += est["change_s"] + est["park_s"]
+        est["time_hm"] = f"{est['time_s'] // 3600}:{est['time_s'] // 60 % 60:02d}"
+    if write:
+        out = job_path(gcode, ".estimate.json", job, root)
+        with open(out, "w", encoding="utf-8") as f:
+            json.dump(est, f, indent=1)
+        est["written"] = out
+    return est
+
+
+def rehearsal(name, job=None, root=None, changes=3):
+    """Write <name>.T1T2.gcode: a job that prints nothing, for trying the tool changes on the printer. Both
+    tools heated as for a two-material job, ``changes`` changes each way, a park and a timelapse frame after
+    each. The only plastic is what the pick-up macros prime at the brush. Returns (path, check summary)."""
+    import agent  # agent imports part
+    import multitool
+    cfg = agent.tools_config()
+    tools = cfg["tools"]
+    temps = {}
+    for t in tools:
+        with open(agent.filament_preset(t), encoding="utf-8") as f:
+            temps[t] = float(re.search(r"^temperature = ([\d.]+)", f.read(), re.M).group(1))
+    text = multitool.rehearsal(tools, temps, changes=changes, bed=cfg["bed_two_material"])
+    problems, summary = multitool.check_multi(text, tools, rehearsal=True)
+    if problems:
+        raise PartError("the rehearsal file fails its own check:\n  " + "\n  ".join(problems))
+    out = os.path.join(job_dir(name, job, root), f"{stem(name)}.{agent.multi_tag(tools)}.gcode")
+    with open(out, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    summary["tools"] = sorted(tools)
+    for t in tools:
+        summary[t]["temp"] = temps[t]    # nothing is extruded, so the check saw no printing temperature
+    return out, summary
+
+
 def slice_model(model, tool=2, center=None, inis=(), job=None, wall=True):
     """Render (.scad) and slice (.stl/.3mf) into the job folder without a
     printer; see agent.slice_model."""
@@ -293,7 +356,10 @@ def describe(est):
     """One line for a human: '1:51, 12.2 g, 140 layers, 85 x 153 x 25 mm'."""
     x, y, z = est["extents"]["x"], est["extents"]["y"], est["extents"]["z"]
     parts = [est.get("time_hm") or est.get("time_text") or "time ?"]
-    if est.get("filament_g_total") or est.get("filament_g"):
+    if est.get("filament_g_by_tool"):    # two materials: each tool's share, and the changes
+        parts.append(", ".join(f"T{t} {est['materials'][t]} {g:.1f} g" for t, g in est["filament_g_by_tool"].items()))
+        parts.append(f"{est['tool_changes']} tool changes (counted at about {est.get('change_s', 0) // 60} min)")
+    elif est.get("filament_g_total") or est.get("filament_g"):
         parts.append(f"{est.get('filament_g_total') or est.get('filament_g'):.1f} g")
     elif est.get("filament_cm3"):
         parts.append(f"{est['filament_cm3']:.1f} cm3")
@@ -358,25 +424,73 @@ def recentre(paths):
     return [[[x - cx, y - cy, z] for x, y, z in p] for p in paths], (ex, ey)
 
 
+PART_COLOUR = (0.85, 0.55, 0.2)
+
+
+def only_tool(text, tool):
+    """The G-code with every move made while another tool is on the carriage turned into a travel (its E word
+    removed), so that a parser that knows nothing of tools sees ``tool``'s plastic alone."""
+    out, current = [], None
+    for line in text.splitlines():
+        code = line.split(";", 1)[0].strip()
+        if code:
+            cmd = code.split()[0]
+            if re.fullmatch(r"T-?\d+", cmd):
+                current = int(cmd[1:])
+            elif current != tool and cmd in ("G0", "G1", "G00", "G01", "G92"):
+                line = re.sub(r"\s+E-?\d*\.?\d+", "", code) if cmd != "G92" else ""
+        out.append(line)
+    return "\n".join(out) + "\n"
+
+
+def tool_groups(gcode, parse, work):
+    """[(name, colour, paths)] for the build picture: the whole toolpath in one colour for a one-tool file, one
+    entry and one colour (profiles/tools.json) for each tool of a two-tool file."""
+    two = re.search(r"\.(T\d+(?:T\d+)+)\.gcode$", gcode)
+    if not two:
+        return [("part", PART_COLOUR, parse(gcode))]
+    import agent  # agent imports part
+    cfg = agent.tools_config()["tools"]
+    with open(gcode, encoding="utf-8") as f:
+        text = f.read()
+    groups = []
+    for tool in (int(t) for t in re.findall(r"T(\d+)", two.group(1))):
+        alone = os.path.join(work, f"only_T{tool}.gcode")
+        with open(alone, "w", encoding="utf-8", newline="\n") as f:
+            f.write(only_tool(text, tool))
+        groups.append((f"T{tool}_{cfg.get(tool, {}).get('material', 'part')}",
+                       tuple(cfg.get(tool, {}).get("colour", PART_COLOUR)), parse(alone)))
+        os.remove(alone)
+    return groups
+
+
 def render_blender(gcode, every=1, size=(800, 450), samples=8, job=None, root=None, log=print):
     """Two pictures of the toolpath: the whole build from a wide angle, and the
     first layer from above.  Returns a dict with the paths and timings."""
     client, gcode_mod = _blender_reality()
     exe = blender_exe()
     t0 = time.time()
-    paths = gcode_mod.parse_gcode_file(gcode)
+    work = os.path.join(job_dir(gcode, job, root), "blender")
+    os.makedirs(work, exist_ok=True)
+    groups = tool_groups(gcode, gcode_mod.parse_gcode_file, work)
+    paths = [p for _, _, ps in groups for p in ps]
     if not paths:
         raise PartError(f"no extruding moves in {gcode}")
     paths, extent = recentre(paths)
     n_layers = len(layers_of(paths))
     build = subsample(paths, every)
     layer1 = first_layer(paths)
-    work = os.path.join(job_dir(gcode, job, root), "blender")
-    os.makedirs(work, exist_ok=True)
+    owner, i = {}, 0    # which group each bead belongs to, by its place in the list
+    for g, (_, _, ps) in enumerate(groups):
+        for p in paths[i:i + len(ps)]:
+            owner[id(p)] = g
+        i += len(ps)
     log(f"blender: {len(paths)} beads, {n_layers} layers, extent {extent[0]:.0f} x {extent[1]:.0f} mm, "
         f"parsed in {time.time() - t0:.1f} s; rendering {len(build)} beads (every {every}) with {exe or 'blender on PATH'}")
     ground = max(400.0, 3 * max(extent))
     result = {"beads": len(paths), "layers": n_layers, "every": every, "extent_mm": [round(e, 1) for e in extent]}
+    if len(groups) > 1:
+        result["beads_by_tool"] = {name: len(ps) for name, _, ps in groups}
     jobs = [
         ("build", ".blender.png", build, lambda br: br.snapshot(resolution=size)),
         ("layer1", ".blender_layer1.png", layer1,
@@ -386,7 +500,10 @@ def render_blender(gcode, every=1, size=(800, 450), samples=8, job=None, root=No
     for label, suffix, beads, shoot in jobs:
         br = client.BlenderReality(blender_exe=exe, work_dir=work, samples=samples, denoise=False, timeout=1800)
         br.reset_scene(ground_size=ground)
-        br.deposit("part", paths=beads, bead_radius=BEAD_RADIUS, color=(0.85, 0.55, 0.2))
+        for g, (name, colour, _) in enumerate(groups):
+            mine = [p for p in beads if owner[id(p)] == g]
+            if mine:
+                br.deposit(name, paths=mine, bead_radius=BEAD_RADIUS, color=colour)
         shot = shoot(br)
         t = time.time()
         try:
@@ -414,7 +531,8 @@ def _size(text):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=("render", "preview", "slice", "fit", "estimate", "render-blender", "info"))
+    ap.add_argument("action", choices=("render", "preview", "slice", "fit", "estimate", "render-blender", "info",
+                                       "rehearsal"))
     ap.add_argument("target")
     ap.add_argument("-D", action="append", default=[], metavar="var=value", help="OpenSCAD variable override")
     ap.add_argument("--job-dir", help="put outputs here instead of 3DParts/<name>/")
@@ -424,11 +542,20 @@ def main(argv=None):
     ap.add_argument("--no-prime-wall", action="store_true",
                     help="slice: leave out the priming wall (see agent.py --no-prime-wall)")
     ap.add_argument("--ini", action="append", default=[], help="slice: PrusaSlicer profiles instead of profiles/")
+    ap.add_argument("--z-steps", type=float, metavar="MM",
+                    help="slice: the target is the z_ladder part; print each pad this much higher than the one "
+                         "before it (0.05), to find a tool's Z offset")
     ap.add_argument("--size", type=_size, help="image size WxH")
     ap.add_argument("--every", type=int, default=1, help="render-blender: keep every Nth layer")
     ap.add_argument("--samples", type=int, default=8, help="render-blender: Cycles samples")
     a = ap.parse_args(argv)
     try:
+        if a.action == "rehearsal":    # the target is a name for the job: nothing is read
+            out, summary = rehearsal(a.target, a.job_dir)
+            print(out)
+            print(f"{summary['tool_changes']} tool changes, {summary['frame_parks']} parks, nothing printed: "
+                  + ", ".join(f"T{t} at {summary[t]['temp']:g} C" for t in sorted(summary["tools"])))
+            return 0
         a.target = resolve(a.target, TARGET_EXTS[a.action], a.tool)
         if a.action == "render":
             out, d, warnings = render(a.target, a.D, a.job_dir)
@@ -440,7 +567,13 @@ def main(argv=None):
             for out in preview(a.target, a.D, a.job_dir, size=a.size or (800, 600)):
                 print(out)
         elif a.action == "slice":
-            out = slice_model(a.target, a.tool, a.center, a.ini, a.job_dir, wall=not a.no_prime_wall)
+            import agent  # agent imports part
+            if a.z_steps is not None:      # the z_ladder part: each pad its own height
+                out = agent.slice_z_ladder(a.target, a.tool, a.z_steps, a.center, a.job_dir)
+            elif agent.is_multi(a.target):    # a model in two materials: both tools, whatever --tool says
+                out = agent.slice_multi(a.target, a.center, a.job_dir)
+            else:
+                out = slice_model(a.target, a.tool, a.center, a.ini, a.job_dir, wall=not a.no_prime_wall)
             est = estimate(out, a.job_dir)
             print(out)
             print(describe(est))

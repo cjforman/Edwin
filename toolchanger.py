@@ -698,7 +698,7 @@ def frame_park_count(text):
     return n
 
 
-def frame_parks(text, dwell_ms=FRAME_DWELL_MS):
+def frame_parks(text, dwell_ms=FRAME_DWELL_MS, brush=None):
     """Return the G-code with the head parked out of the picture for the timelapse at every layer change.
 
     The park goes after the Z move that follows PrusaSlicer's ``;LAYER_CHANGE``
@@ -726,6 +726,10 @@ def frame_parks(text, dwell_ms=FRAME_DWELL_MS):
     wall, where the slicer primes. The slicer has retracted at such a layer
     change; at one where it has not, the park retracts, comes back to where it
     was and primes there.
+
+    ``brush``: None parks by the rule above; False parks at the back left
+    whatever the file says (a job in two tools, whose priming towers are not
+    the one-tool wall: multitool.finish).
     """
     if frame_park_count(text):
         return text
@@ -736,7 +740,7 @@ def frame_parks(text, dwell_ms=FRAME_DWELL_MS):
     abs_xy = abs_e = True
     retracted = False
     pending = False    # a ;LAYER_CHANGE whose Z move has not come yet
-    brush = prime_wall_of(text) is None
+    brush = prime_wall_of(text) is None if brush is None else bool(brush)
     n_park = 0
     for i, (line, code) in enumerate(zip(lines, codes)):
         out.append(line)

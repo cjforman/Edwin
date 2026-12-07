@@ -31,7 +31,9 @@ Every command sent to the printer is printed as it goes, and logged to
 import argparse
 import datetime
 import json
+import math
 import os
+import re
 import statistics
 import subprocess
 import sys
@@ -73,12 +75,27 @@ def fmt_secs(s):
 
 # ---- offline steps -----------------------------------------------------------
 
+def tools_config():
+    """profiles/tools.json: what is loaded on each print tool, as {"tools": {tool number: {...}}, ...}."""
+    with open(os.path.join(PROFILES, "tools.json"), encoding="utf-8") as f:
+        cfg = json.load(f)
+    cfg["tools"] = {int(k): v for k, v in cfg["tools"].items()}
+    return cfg
+
+
+def filament_preset(tool):
+    """The filament preset for what is loaded on ``tool`` (tools.json); a tool it does not list gets the PLA one."""
+    name = tools_config()["tools"].get(tool, {}).get("filament", "filament.ini")
+    return os.path.join(PROFILES, name)
+
+
 def default_profiles(tool, job, name):
     """The three E3D presets, the printer one patched with the ToolChanger
-    start/end G-code for ``tool`` (written next to the job's other files)."""
+    start/end G-code for ``tool`` (written next to the job's other files),
+    the filament one that of the material loaded on ``tool``."""
     printer = os.path.join(job, f"{name}.T{tool}.printer.ini")
     prusa.patch_ini(os.path.join(PROFILES, "printer.ini"), printer, overrides=prusa.toolchanger_gcode(tool))
-    return [printer, os.path.join(PROFILES, "print.ini"), os.path.join(PROFILES, "filament.ini")]
+    return [printer, os.path.join(PROFILES, "print.ini"), filament_preset(tool)]
 
 
 def with_prime_wall(stl, d, job, name, center=None):
@@ -175,6 +192,250 @@ def slice_model(model, inis, tool, center=None, overrides=None, job=None, wall=T
         log(f"timelapse parks: {toolchanger.frame_park_count(parked)} (the head goes "
             f"{'to the back left,' if at == toolchanger.FRAME_BACK_PARK else 'through the brush to'} machine "
             f"X{at[0]:g} Y{at[1]:g}, at each layer change)")
+    return out
+
+
+# ---- two materials, two tools ---------------------------------------------------
+
+MATERIAL_VAR = re.compile(r'^\s*material\s*=\s*"all"\s*;', re.M)    # the model names its materials
+TWO_TOOL_FILE = re.compile(r"\.T\d+(?:T\d+)+\.gcode$", re.I)          # <name>.T1T2.gcode
+TOWER_PITCH = 12.0     # mm between the centre lines of the two priming towers: two feet, two brims' overlap, to spare
+TOOL_CHANGE_S = 60.0   # seconds one tool change adds. A guess from the macros' moves; test P7 measures it.
+
+
+def is_multi(model):
+    """Whether an OpenSCAD model follows the material convention: a top-level ``material = "all";``."""
+    if not model.lower().endswith(".scad") or not os.path.exists(model):
+        return False
+    with open(model, encoding="utf-8") as f:
+        return bool(MATERIAL_VAR.search(f.read()))
+
+
+def multi_tag(tools):
+    """``T1T2`` for tools 1 and 2: what a two-tool job's files carry in place of ``T2``."""
+    return "".join(f"T{t}" for t in sorted(tools))
+
+
+def tower_walls(lo, hi, n=2):
+    """Where the priming towers of an n-tool job stand for a part covering lo..hi: a list of (outer end,
+    inner end), or None when there is no room. They lie side by side, TOWER_PITCH apart, either side of the
+    line the one-tool wall lies on (toolchanger.prime_wall), moved out along it until every one is
+    PRIME_WALL_GAP clear of the part."""
+    wall = toolchanger.prime_wall(lo, hi)
+    if not wall:
+        return None
+    (ox, oy), (ix, iy) = wall
+    length = math.hypot(ox - ix, oy - iy)
+    ux, uy = (ox - ix) / length, (oy - iy) / length    # along the wall, away from the part
+    px, py = -uy, ux
+    margin = toolchanger.PRIME_WALL_FOOT[0] + toolchanger.PRIME_WALL_TALL[1] / 2 + 6.0    # the foot and a brim
+
+    def clear(x, y):
+        return math.hypot(max(lo[0] - x, 0.0, x - hi[0]), max(lo[1] - y, 0.0, y - hi[1]))
+
+    def on_bed(x, y):
+        return (toolchanger.BED_X[0] + margin <= x <= toolchanger.BED_X[1] - margin
+                and toolchanger.BED_Y[0] + margin <= y <= toolchanger.BED_Y[1] - margin)
+
+    for out in (k * 0.5 for k in range(81)):    # up to 40 mm further out
+        walls = []
+        for k in range(n):
+            off = (k - (n - 1) / 2) * TOWER_PITCH
+            a = (ox + px * off + ux * out, oy + py * off + uy * out)
+            b = (ix + px * off + ux * out, iy + py * off + uy * out)
+            walls.append((a, b))
+        ends = [p for w in walls for p in (w[0], w[1], ((w[0][0] + w[1][0]) / 2, (w[0][1] + w[1][1]) / 2))]
+        if not all(on_bed(*p) for p in ends):
+            return None
+        if all(clear(*p) >= toolchanger.PRIME_WALL_GAP for p in ends):
+            return walls
+    return None
+
+
+def _box(mid, angle, length, width, z0, z1):
+    """A box of ``length`` along ``angle`` (radians) and ``width`` across it, centred at ``mid``, from z0 to z1:
+    (vertices, triangles) for prusa.write_project."""
+    c, s = math.cos(angle), math.sin(angle)
+    corners = [(-length / 2, -width / 2), (length / 2, -width / 2), (length / 2, width / 2), (-length / 2, width / 2)]
+    xy = [(mid[0] + a * c - b * s, mid[1] + a * s + b * c) for a, b in corners]
+    verts = [(x, y, z0) for x, y in xy] + [(x, y, z1) for x, y in xy]
+    faces = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5],
+             [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]]
+    return verts, faces
+
+
+def tower_volumes(tool, wall, width, first_z, top_z, base_tool, extruder=lambda t: t + 1):
+    """The volumes of one priming tower for prusa.write_project: a wall from the plate to ``top_z`` with a foot,
+    like the one-tool priming wall. From ``first_z`` up it is ``tool``'s own material; below that (a material
+    that starts above the plate) it is a column of ``base_tool``'s, so that nothing of ``tool``'s touches the
+    plate and ``tool`` is not picked up before its material starts. ``extruder``: the slicer's extruder
+    number for a tool (prusa.multi_extruder)."""
+    (ox, oy), (ix, iy) = wall
+    mid = ((ox + ix) / 2, (oy + iy) / 2)
+    angle = math.atan2(oy - iy, ox - ix)
+    length = math.hypot(ox - ix, oy - iy)
+    fw, fh = toolchanger.PRIME_WALL_FOOT
+    lower = base_tool if first_z > 0 else tool
+    foot_top = min(fh, first_z if first_z > 0 else top_z)
+    vols = [(f"tower_T{tool}_foot", extruder(lower)) + _box(mid, angle, length + 2 * fw, width + 2 * fw, 0.0, foot_top)]
+    if first_z > 0:
+        vols.append((f"tower_T{tool}_column", extruder(base_tool)) + _box(mid, angle, length, width, 0.0, first_z))
+    vols.append((f"tower_T{tool}", extruder(tool)) + _box(mid, angle, length, width, first_z, top_z))
+    return vols
+
+
+def slice_multi(model, center=None, job=None):
+    """Render a two-material OpenSCAD model once per material and slice it for the tools that hold them
+    (profiles/tools.json) into <name>.T1T2.gcode: checked, each tool's priming tower beside the part and
+    printed first in that tool's every turn, a timelapse park at each layer change. Nothing is sent anywhere.
+
+    The model follows the material convention: a top-level ``material = "all";`` and geometry that depends on
+    it, so that ``-D material="pla"`` gives the PLA alone. ``center`` = "X,Y" places the whole part there."""
+    import multitool
+    if not is_multi(model):
+        raise SystemExit(f'{model}: not a two-material model (no top-level  material = "all";  line)')
+    cfg = tools_config()
+    job = part.job_dir(model, job)
+    name = part.stem(model)
+    bodies = {}    # tool -> (stl, info)
+    for tool, t in sorted(cfg["tools"].items()):
+        stl = os.path.join(job, f"{name}.{t['material']}.stl")
+        if os.path.exists(stl):
+            os.remove(stl)
+        try:
+            for w in part.openscad(model, stl, [], [f'material="{t["material"]}"']):
+                log("openscad: " + w)
+        except part.PartError as e:
+            if "empty" in str(e).lower():
+                log(f"{name}: no {t['material']} in the model")
+                continue
+            raise SystemExit(str(e))
+        d = part.info(stl)
+        if d.get("manifold") != "yes":
+            raise SystemExit(f"{stl} is not manifold; fix the model before slicing")
+        bodies[tool] = (stl, d)
+        log(f"rendered {t['material']} for T{tool} -> {stl} ({d['size_x']:.1f} x {d['size_y']:.1f} x "
+            f"{d['size_z']:.1f} mm, {d['volume'] / 1000:.2f} cm3)")
+    if len(bodies) < 2:
+        raise SystemExit(f"{model}: only one material has geometry; slice it as a one-tool job (--tool)")
+    tools = {t: cfg["tools"][t] for t in bodies}
+    lo3 = [min(d[f"min_{a}"] for _, d in bodies.values()) for a in "xyz"]
+    hi3 = [max(d[f"max_{a}"] for _, d in bodies.values()) for a in "xyz"]
+    cx, cy = ((float(v) for v in center.split(",")) if center else
+              (sum(toolchanger.BED_X) / 2, sum(toolchanger.BED_Y) / 2))
+    shift = (cx - (lo3[0] + hi3[0]) / 2, cy - (lo3[1] + hi3[1]) / 2, -lo3[2])
+    lo, hi = (lo3[0] + shift[0], lo3[1] + shift[1]), (hi3[0] + shift[0], hi3[1] + shift[1])
+    walls = tower_walls(lo, hi, len(tools))
+    if not walls:
+        raise SystemExit(f"{name}: no room on the bed for the priming towers beside the part (X{lo[0]:.0f}.."
+                         f"{hi[0]:.0f} Y{lo[1]:.0f}..{hi[1]:.0f}); move it with --center")
+    spans = {t: (max(d["min_z"] + shift[2], 0.0), d["max_z"] + shift[2]) for t, (_, d) in bodies.items()}
+    spans = {t: (0.0 if z0 < 1e-6 else round(z0, 4), round(z1, 4)) for t, (z0, z1) in spans.items()}
+    on_plate = [t for t in sorted(tools) if spans[t][0] == 0.0]
+    if not on_plate:
+        raise SystemExit(f"{name}: nothing in the model touches the plate")
+    volumes = []
+    for tool, (stl, _) in sorted(bodies.items()):
+        verts, faces = prusa.read_stl(stl)
+        volumes.append((tools[tool]["material"], prusa.multi_extruder(tools, tool),
+                        [(x + shift[0], y + shift[1], z + shift[2]) for x, y, z in verts], faces))
+    objects = [(name, volumes)]
+    marks = []
+    for (tool, t), wall in zip(sorted(tools.items()), walls):
+        first_z, top_z = spans[tool]
+        base = next(b for b in on_plate if b != tool) if first_z > 0 else tool
+        objects.append((f"tower_T{tool}", tower_volumes(tool, wall, t["tower_width"], first_z, top_z, base,
+                                                         lambda n: prusa.multi_extruder(tools, n))))
+        marks.append(multitool.tower_mark(tool, wall, t["tower_width"], first_z))
+        (ox, oy), (ix, iy) = wall
+        log(f"priming tower for T{tool} ({t['material']}): X{ix:.1f} Y{iy:.1f} to X{ox:.1f} Y{oy:.1f}, "
+            f"{t['tower_width']:g} mm wide, {top_z:g} mm tall"
+            + (f", on a column of {tools[base]['material']} up to {first_z:g} mm" if first_z > 0 else ""))
+    tag = multi_tag(tools)
+    project = os.path.join(job, f"{name}.{tag}.3mf")
+    prusa.write_project(project, objects)
+    ini = os.path.join(job, f"{name}.{tag}.multi.ini")
+    overrides = prusa.multi_profile(tools, cfg["bed_two_material"], {t: filament_preset(t) for t in tools})
+    with open(ini, "w", encoding="utf-8", newline="\n") as f:
+        f.write("".join(f"{k} = {v}\n" for k, v in overrides.items()))
+    loads = [os.path.join(PROFILES, "printer.ini"), os.path.join(PROFILES, "print.ini"),
+             os.path.join(PROFILES, "filament.ini"), ini]
+    out = os.path.join(job, f"{name}.{tag}.gcode")
+    log(f"slicing {project} -> {out} with {ini}")
+    prusa.slice_model(project, out, loads=loads, flags=("dont-arrange",))
+    with open(out, encoding="utf-8") as f:
+        text = prusa.multi_real_tools(f.read(), tools).rstrip("\n") + "\n" + "\n".join(marks) + "\n"
+    with open(out, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)    # marked before anything can refuse it
+    before = multitool.tower_first_report(text)
+    try:
+        text = multitool.finish(text, tools)
+    except ValueError as e:
+        raise SystemExit(f"{out}: not fit to print: {e}")
+    with open(out, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    problems, summary = multitool.check_multi(text, tools)
+    log(f"priming towers: the slicer left {len(before[0])} of {before[1]} turns starting off the tool's own "
+        f"tower; all {summary['turns']} now start on it")
+    log(f"{summary['tool_changes']} tool changes, {summary['frame_parks']} timelapse parks at the back left; "
+        + ", ".join(f"T{t} {tools[t]['material']} at {summary[t]['temp']:g} C" for t in sorted(tools)))
+    return out
+
+
+def slice_z_ladder(model, tool, step=0.05, center=None, job=None):
+    """Slice the z_ladder part (standard_parts/z_ladder.scad: single-layer pads, ``pad`` = "all" or a number)
+    for ``tool``, each pad its own object, and print pad k (k - middle) x ``step`` mm higher than the slicer
+    said (multitool.z_steps): too low at one end of the row, too high at the other."""
+    import multitool
+    job = part.job_dir(model, job)
+    name = part.stem(model)
+    pads = []
+    for k in range(20):
+        stl = os.path.join(job, f"{name}.pad{k}.stl")
+        if os.path.exists(stl):
+            os.remove(stl)
+        try:
+            part.openscad(model, stl, [], [f"pad={k}"])
+        except part.PartError as e:
+            if "empty" in str(e).lower():
+                break
+            raise SystemExit(str(e))
+        pads.append((stl, part.info(stl)))
+    if len(pads) < 2:
+        raise SystemExit(f"{model}: not a ladder (no geometry for pad=0 and pad=1)")
+    lo3 = [min(d[f"min_{a}"] for _, d in pads) for a in "xyz"]
+    hi3 = [max(d[f"max_{a}"] for _, d in pads) for a in "xyz"]
+    cx, cy = ((float(v) for v in center.split(",")) if center else
+              (sum(toolchanger.BED_X) / 2, sum(toolchanger.BED_Y) / 2))
+    shift = (cx - (lo3[0] + hi3[0]) / 2, cy - (lo3[1] + hi3[1]) / 2, -lo3[2])
+    objects, steps = [], {}
+    for k, (stl, _) in enumerate(pads):
+        verts, faces = prusa.read_stl(stl)
+        objects.append((f"pad_{k}", [(f"pad_{k}", 1, [(x + shift[0], y + shift[1], z + shift[2])
+                                                       for x, y, z in verts], faces)]))
+        steps[f"pad_{k}"] = round((k - (len(pads) - 1) / 2) * step, 4)
+    project = os.path.join(job, f"{name}.T{tool}.3mf")
+    prusa.write_project(project, objects)
+    out = os.path.join(job, f"{name}.T{tool}.gcode")
+    log(f"slicing {project} -> {out}: {len(pads)} pads, heights stepped by {step:g} mm")
+    prusa.slice_model(project, out, loads=default_profiles(tool, job, name),
+                      overrides={"gcode_label_objects": "octoprint"}, flags=("dont-arrange",))
+    with open(out, encoding="utf-8") as f:
+        text = f.read()
+    try:
+        text = multitool.z_steps(text, steps)
+    except ValueError as e:
+        raise SystemExit(f"{out}: {e}")
+    if tool in toolchanger.FRAME_PARK_TOOLS:
+        text = toolchanger.frame_parks(text)
+    else:
+        log(NO_PARKS_FOR_TOOL.format(tool=tool))
+    with open(out, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    problems, _ = toolchanger.check(text, tool)
+    if problems:
+        raise SystemExit(f"{out} fails the checks:\n  " + "\n  ".join(problems))
+    log("pads, in the order they lie along X: " + ", ".join(f"{n} {s:+g} mm" for n, s in steps.items()))
     return out
 
 
@@ -631,6 +892,11 @@ def main(argv=None):
             a.target = part.resolve(a.target, exts, a.tool)
         except part.PartError as e:
             ap.error(str(e))
+    if a.target and a.action in ("upload", "print") and (TWO_TOOL_FILE.search(a.target) or is_multi(a.target)):
+        # refused before anything is connected or sent: the checks before a two-tool print (both tools'
+        # preflight and parks, the new macros on the Duet, both heaters at night) are not built yet
+        ap.error(f"{a.target} is a job in two materials: Edwin can slice and check one (part.py slice), "
+                 "but cannot upload or print one yet")
     if a.target and a.action == "delete" and "." not in a.target:
         a.target = f"{a.target}.T{a.tool}.gcode"
     job = None

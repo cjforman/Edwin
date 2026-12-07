@@ -179,8 +179,11 @@ Read from the files; the firmware behaviour is from the RepRapFirmware
    park. The 2 mm is about 40 mm of thread dropped on the back of the
    bed at every T1 pick-up.
 4. **The firmware does not bring Z back after a tool change** (3.4 and
-   later). The bed stays at SafeZ. The slicer's next lines do it: travel
-   in X and Y first, then `G1 Z` (seen in every probe).
+   later). The bed stays at SafeZ. Corrected 2026-12-06: the slicer
+   writes a `G1 Z` after the first pick-up at the start of the file,
+   but none after a tool change in the middle of a layer (read in the
+   probe slices). The job must bring the bed back up itself after every
+   change, and the check must insist on it.
 5. **Nothing carries the fan over.** RRF switches no fan at a tool
    change. `tfree1.g` and `tfree2.g` switch the old tool's fan off;
    `tpost2.g` restores the fan with `M106 R1`, which is the speed at the
@@ -530,6 +533,37 @@ document: work for the ordinary model, not the expensive one. Phases 1
 and 3 are where the machine can surprise.
 
 ## 5. Open questions for the owner
+
+**Answered 2026-12-06.** The answers, and the test plan that follows
+from them, are in `PLAN_dual_print_tests.md`. In short:
+
+1. Duramic PLA+ on T2, Hatchbox black TPU on T1.
+2. Both Hemeras, both 0.4 mm; T1 is built for higher temperatures.
+3. X and Y: the same engineering as T2. Z -6.05: origin not remembered;
+   find it by a paper touch, then an increment test.
+4. Spring steel plate; TPU has printed on it; glue stick is fine; PLA
+   as the base of a two-material print.
+5. Change the macros: one sensible set for one-tool and two-tool jobs,
+   no settings bounced back and forth. Nothing else uses T1.
+6. Prime and wipe at the brush at each pick-up; sensible standby
+   temperatures; a PLA tower and a TPU tower.
+7. Explained in the test plan (`M106 R1` is the speed at the last
+   pause, `R2` the speed before the tool change).
+8. Not known: read the macros from the Duet, when it is free.
+9. Two small blocks, one per material, not the wipe tower.
+10. The park at the layer change only; an extra image at the tool
+    change is a possible extra.
+11. No experience: 150 C to start, from what others use; tested.
+12. Not known; it has sat in open air. Dry it first.
+13. By hand.
+
+These overrule three recommendations above: the slicer's wipe tower
+(section 3, "Priming after a tool change"), the frame at the tool
+change ("The timelapse"), and the job setting the bed, temperatures and
+speed limits again after each change ("The tool change, line by line").
+Those sections are left as written, as the record of what was proposed.
+
+The questions as asked:
 
 1. **What is loaded where, today?** The card's files say TPU on T1 and
    PLA on T2. Is that so, is the PLA on T2 the PLA+, and which makes are
