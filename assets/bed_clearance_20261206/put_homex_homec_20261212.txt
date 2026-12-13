@@ -1,0 +1,12 @@
+homex.g
+  written and read back the same: 0:/sys/homex_before_20261212.g (678 bytes, crc32 352b177a)
+  written and read back the same: 0:/sys/homex_new_20261212.g (990 bytes, crc32 95a912aa)
+  rr_move onto 0:/sys/homex.g: {'err': 0}; now 990 bytes, IS the guarded file
+  left over temporary file: False
+homec.g
+  written and read back the same: 0:/sys/homec_before_20261212.g (568 bytes, crc32 f9d1b18c)
+  written and read back the same: 0:/sys/homec_new_20261212.g (913 bytes, crc32 c89577ca)
+  rr_move onto 0:/sys/homec.g: {'err': 0}; now 913 bytes, IS the guarded file
+  left over temporary file: False
+park_guarded: {0: True, 1: True, 2: True, 3: True}
+status: idle

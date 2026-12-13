@@ -1,0 +1,153 @@
+--- live_20261206/homec.g
++++ clearance_20261206/homec.g
+@@ -5,5 +5,9 @@
+ M561   ; disable mesh/tranforms
+ G90 ; absolute mode
+-G53 G1 H2 Z{global.SafeZ} F1200
++; 2026-12-06: only when the bed is closer than SafeZ. A bed further away than that has a tall part
++; on it, and this move would raise the part into the nozzle (tfree0.g and tfree2.g home Y with
++; G28 Y at every drop-off). Just switched on, the Duet takes Z for 0 and the bed goes down as before.
++if move.axes[2].machinePosition < global.SafeZ
++  G53 G1 H2 Z{global.SafeZ} F1200
+ 
+ G91 ; relative mode
+--- live_20261206/homex.g
++++ clearance_20261206/homex.g
+@@ -8,5 +8,9 @@
+ M561 ; disable mesh/tranforms
+ G90  ; absolute mode 
+-G53 G1 H2 Z{global.SafeZ} F1200 ; h2 overides unhomed condition 
++; 2026-12-06: only when the bed is closer than SafeZ. A bed further away than that has a tall part
++; on it, and this move would raise the part into the nozzle (tfree0.g and tfree2.g home Y with
++; G28 Y at every drop-off). Just switched on, the Duet takes Z for 0 and the bed goes down as before.
++if move.axes[2].machinePosition < global.SafeZ
++  G53 G1 H2 Z{global.SafeZ} F1200
+ 
+ G91 ; use relative positioning
+--- live_20261206/homey.g
++++ clearance_20261206/homey.g
+@@ -5,5 +5,9 @@
+ M561 ; disable mesh/tranforms
+ G90  ; absolute mode 
+-G53 G1 H2 Z{global.SafeZ} F1200 ; h2 overide unhomed condition 
++; 2026-12-06: only when the bed is closer than SafeZ. A bed further away than that has a tall part
++; on it, and this move would raise the part into the nozzle (tfree0.g and tfree2.g home Y with
++; G28 Y at every drop-off). Just switched on, the Duet takes Z for 0 and the bed goes down as before.
++if move.axes[2].machinePosition < global.SafeZ
++  G53 G1 H2 Z{global.SafeZ} F1200
+ 
+ G91 ; relative mode
+--- live_20261206/tfree1.g
++++ clearance_20261206/tfree1.g
+@@ -7,8 +7,25 @@
+ M561
+ G90
+-; Only when the bed is closer than SafeZ: a tall part would be hit if the bed rose into it
+-; (2026-10-30: a 179 mm print was crushed at the end-of-print park).
+-if move.axes[2].machinePosition < global.SafeZ
+-  G53 G1 Z{global.SafeZ} F1200 ; this is picked to be larger than all tool clearances
++; 2026-12-06: the bed goes down by a clearance from where it is, not to a height above the plate.
++; The nozzle is at the top of the part when this runs, so "from where it is" is "above the part".
++;   global.toolClear mm (10 if the Duet has no such global), and as much more as the next tool
++;   reaches lower than this one (the tools' Z offsets). With no tool to follow (T-1) it makes room
++;   for the longest tool, and then goes on to SafeZ as before if the bed is still closer than that.
++; The bed is never moved towards the nozzle (2026-10-30: a 179 mm print was crushed at the park).
++var clear = exists(global.toolClear) ? global.toolClear : 10
++var reach = max(-tools[0].offsets[2], -tools[1].offsets[2], -tools[2].offsets[2], -tools[3].offsets[2])
++if state.nextTool >= 0
++  set var.reach = -tools[state.nextTool].offsets[2]
++G91
++G1 Z{var.clear + max(var.reach + tools[1].offsets[2], 0)} F1200
++G90
++M400
++if state.nextTool < 0
++  if move.axes[2].machinePosition < global.SafeZ
++    G53 G1 Z{global.SafeZ} F1200 ; no tool follows: room to reach the part, as before
++; tell tpre1.g or tpre2.g, when one of them follows, that the bed is already clear of the part
++if !exists(global.bedCleared)
++  global bedCleared = false
++set global.bedCleared = state.nextTool == 1 || state.nextTool == 2
+ 
+ 
+--- live_20261206/tfree2.g
++++ clearance_20261206/tfree2.g
+@@ -10,12 +10,36 @@
+ M561
+ G90
+-; Only when the bed is closer than SafeZ: a tall part would be hit if the bed rose into it
+-; (2026-10-30: a 179 mm print was crushed at the end-of-print park).
+-if move.axes[2].machinePosition < global.SafeZ
+-  G53 G1 Z{global.SafeZ} F1200 ; this is picked to be larger than all tool clearances
++; 2026-12-06: the bed goes down by a clearance from where it is, not to a height above the plate.
++; The nozzle is at the top of the part when this runs, so "from where it is" is "above the part".
++;   global.toolClear mm (10 if the Duet has no such global), and as much more as the next tool
++;   reaches lower than this one (the tools' Z offsets). With no tool to follow (T-1) it makes room
++;   for the longest tool, and then goes on to SafeZ as before if the bed is still closer than that.
++; The bed is never moved towards the nozzle (2026-10-30: a 179 mm print was crushed at the park).
++var clear = exists(global.toolClear) ? global.toolClear : 10
++var reach = max(-tools[0].offsets[2], -tools[1].offsets[2], -tools[2].offsets[2], -tools[3].offsets[2])
++if state.nextTool >= 0
++  set var.reach = -tools[state.nextTool].offsets[2]
++G91
++G1 Z{var.clear + max(var.reach + tools[2].offsets[2], 0)} F1200
++G90
++M400
++if state.nextTool < 0
++  if move.axes[2].machinePosition < global.SafeZ
++    G53 G1 Z{global.SafeZ} F1200 ; no tool follows: room to reach the part, as before
++; tell tpre1.g or tpre2.g, when one of them follows, that the bed is already clear of the part
++if !exists(global.bedCleared)
++  global bedCleared = false
++set global.bedCleared = state.nextTool == 1 || state.nextTool == 2
+ 
+ ;Home Y with the tool still on the head (2026-11-07): a stall on the approach leaves the head
+ ;short of the dock and the tool comes away on the coupler; the home re-finds Y first
+-G28 Y
++; 2026-12-06: homed here with homey.g's own four moves, not with G28 Y: homey.g first takes the bed
++; to SafeZ, which undoes the clearance above
++G91
++G53 G1 H1 Y-400 F4000 ; fast seek towards the front until the endstop triggers
++G53 G1 Y5 F4000 ; move away from the endstop
++G53 G1 H1 Y-400 F300 ; slow re-seek
++G53 G1 Y2 F300 ; release
++G90
+ 
+ ;Move In
+--- live_20261206/tpre1.g
++++ clearance_20261206/tpre1.g
+@@ -9,7 +9,13 @@
+ M561
+ G90
+-; Only when the bed is closer than SafeZ: a tall part would be hit if the bed rose into it
+-; (2026-10-30: a 179 mm print was crushed at the end-of-print park).
+-if move.axes[2].machinePosition < global.SafeZ
++; 2026-12-06: after a drop-off (tfree1.g, tfree2.g) the bed is already clear of the part for this
++; tool and is left where it is. Picked up from an empty carriage, or after the camera, nothing says
++; where the top of the part is, so the old rule holds: to SafeZ when the bed is closer than that,
++; and never towards the nozzle (2026-10-30: a 179 mm print was crushed at the end-of-print park).
++if !exists(global.bedCleared)
++  global bedCleared = false
++if global.bedCleared
++  set global.bedCleared = false
++elif move.axes[2].machinePosition < global.SafeZ
+   G53 G1 Z{global.SafeZ} F1200 ; this is picked to be larger than all tool clearances
+ 
+--- live_20261206/tpre2.g
++++ clearance_20261206/tpre2.g
+@@ -5,7 +5,13 @@
+ M561
+ G90
+-; Only when the bed is closer than SafeZ: a tall part would be hit if the bed rose into it
+-; (2026-10-30: a 179 mm print was crushed at the end-of-print park).
+-if move.axes[2].machinePosition < global.SafeZ
++; 2026-12-06: after a drop-off (tfree1.g, tfree2.g) the bed is already clear of the part for this
++; tool and is left where it is. Picked up from an empty carriage, or after the camera, nothing says
++; where the top of the part is, so the old rule holds: to SafeZ when the bed is closer than that,
++; and never towards the nozzle (2026-10-30: a 179 mm print was crushed at the end-of-print park).
++if !exists(global.bedCleared)
++  global bedCleared = false
++if global.bedCleared
++  set global.bedCleared = false
++elif move.axes[2].machinePosition < global.SafeZ
+   G53 G1 Z{global.SafeZ} F1200 ; this is picked to be larger than all tool clearances
+ 

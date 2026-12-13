@@ -1,0 +1,28 @@
+18:48:41 a frame each time the job says the head has arrived at the park (global.frameAt); polling every 0.1 s; the ring is not used
+18:48:46 z 65.0  18:48:46    processing
+18:48:46   park 1, frame layer_0001_z065.00.jpg: asked for when the job said the head had arrived; the Jetson had it 0.29 s later; the head was still held at the park then, so it is not in the picture; the job was told at 0.46 s and prints on
+18:48:48 z 65.0  18:48:48    processing
+18:48:48   park 2, frame layer_0002_z065.00.jpg: asked for when the job said the head had arrived; the Jetson had it 0.28 s later; the head was still held at the park then, so it is not in the picture; the job was told at 0.42 s and prints on
+18:48:50 z 65.0  18:48:50    processing
+18:48:50   park 3, frame layer_0003_z065.00.jpg: asked for when the job said the head had arrived; the Jetson had it 0.27 s later; the head was still held at the park then, so it is not in the picture; the job was told at 0.43 s and prints on
+18:48:52 z 65.0  18:48:52    processing
+18:48:52   park 4, frame layer_0004_z065.00.jpg: asked for when the job said the head had arrived; the Jetson had it 0.33 s later; the head was still held at the park then, so it is not in the picture; the job was told at 0.48 s and prints on
+18:48:54 z 65.0  18:48:54    processing
+18:48:54   park 5, frame layer_0005_z065.00.jpg: asked for when the job said the head had arrived; the Jetson had it 0.41 s later; the head was still held at the park then, so it is not in the picture; the job was told at 0.55 s and prints on
+18:48:56 z 65.0  18:48:56    processing
+18:48:56   park 6, frame layer_0006_z065.00.jpg: asked for when the job said the head had arrived; the Jetson had it 0.38 s later; the head was still held at the park then, so it is not in the picture; the job was told at 0.56 s and prints on
+18:48:58 z 65.0  18:48:58    processing
+18:48:58   park 7, frame layer_0007_z065.00.jpg: asked for when the job said the head had arrived; the Jetson had it 0.39 s later; the head was still held at the park then, so it is not in the picture; the job was told at 0.54 s and prints on
+18:49:00 z 65.0  18:49:00    processing
+18:49:00   park 8, frame layer_0008_z065.00.jpg: asked for when the job said the head had arrived; the Jetson had it 0.37 s later; the head was still held at the park then, so it is not in the picture; the job was told at 0.52 s and prints on
+18:49:02 z 65.0  18:49:02    processing
+18:49:02   park 9, frame layer_0009_z065.00.jpg: asked for when the job said the head had arrived; the Jetson had it 0.39 s later; the head was still held at the park then, so it is not in the picture; the job was told at 0.55 s and prints on
+18:49:04 z 65.0  18:49:04    processing
+18:49:04   park 10, frame layer_0010_z065.00.jpg: asked for when the job said the head had arrived; the Jetson had it 0.36 s later; the head was still held at the park then, so it is not in the picture; the job was told at 0.55 s and prints on
+18:49:06 z 65.0  18:49:06    processing
+18:49:06   park 11, frame layer_0011_z065.00.jpg: asked for when the job said the head had arrived; the Jetson had it 0.38 s later; the head was still held at the park then, so it is not in the picture; the job was told at 0.53 s and prints on
+18:49:09 z 65.0  18:49:09    processing
+18:49:09   park 12, frame layer_0012_z065.00.jpg: asked for when the job said the head had arrived; the Jetson had it 0.43 s later; the head was still held at the park then, so it is not in the picture; the job was told at 0.6 s and prints on
+18:49:11 z 65.0  18:49:11    idle
+18:49:12 video: C:\Users\User\AppData\Local\Temp\claude\s\193512345566\scratchpad\hs\runA\timelapse.mp4 (13 frames, H.264, plays on phones and WhatsApp)
+18:49:15 restore SymbolicTM camserver settings: {'ok': True, 'id': 1796604552770}

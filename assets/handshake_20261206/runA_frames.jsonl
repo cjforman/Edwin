@@ -1,0 +1,13 @@
+{"time": "18:48:46", "layer": null, "z": 65.0, "status": "processing", "seq": 1, "file": "layer_0001_z065.00.jpg", "park": 1, "ack_s": 0.29, "parked_at_ack": true, "told_s": 0.46, "dwell_ms": 800}
+{"time": "18:48:48", "layer": null, "z": 65.0, "status": "processing", "seq": 2, "file": "layer_0002_z065.00.jpg", "park": 2, "ack_s": 0.28, "parked_at_ack": true, "told_s": 0.42, "dwell_ms": 800}
+{"time": "18:48:50", "layer": null, "z": 65.0, "status": "processing", "seq": 3, "file": "layer_0003_z065.00.jpg", "park": 3, "ack_s": 0.27, "parked_at_ack": true, "told_s": 0.43, "dwell_ms": 800}
+{"time": "18:48:52", "layer": null, "z": 65.0, "status": "processing", "seq": 4, "file": "layer_0004_z065.00.jpg", "park": 4, "ack_s": 0.33, "parked_at_ack": true, "told_s": 0.48, "dwell_ms": 800}
+{"time": "18:48:54", "layer": null, "z": 65.0, "status": "processing", "seq": 5, "file": "layer_0005_z065.00.jpg", "park": 5, "ack_s": 0.41, "parked_at_ack": true, "told_s": 0.55, "dwell_ms": 800}
+{"time": "18:48:56", "layer": null, "z": 65.0, "status": "processing", "seq": 6, "file": "layer_0006_z065.00.jpg", "park": 6, "ack_s": 0.38, "parked_at_ack": true, "told_s": 0.56, "dwell_ms": 800}
+{"time": "18:48:58", "layer": null, "z": 65.0, "status": "processing", "seq": 7, "file": "layer_0007_z065.00.jpg", "park": 7, "ack_s": 0.39, "parked_at_ack": true, "told_s": 0.54, "dwell_ms": 800}
+{"time": "18:49:00", "layer": null, "z": 65.0, "status": "processing", "seq": 8, "file": "layer_0008_z065.00.jpg", "park": 8, "ack_s": 0.37, "parked_at_ack": true, "told_s": 0.52, "dwell_ms": 800}
+{"time": "18:49:02", "layer": null, "z": 65.0, "status": "processing", "seq": 9, "file": "layer_0009_z065.00.jpg", "park": 9, "ack_s": 0.39, "parked_at_ack": true, "told_s": 0.55, "dwell_ms": 800}
+{"time": "18:49:04", "layer": null, "z": 65.0, "status": "processing", "seq": 10, "file": "layer_0010_z065.00.jpg", "park": 10, "ack_s": 0.36, "parked_at_ack": true, "told_s": 0.55, "dwell_ms": 800}
+{"time": "18:49:06", "layer": null, "z": 65.0, "status": "processing", "seq": 11, "file": "layer_0011_z065.00.jpg", "park": 11, "ack_s": 0.38, "parked_at_ack": true, "told_s": 0.53, "dwell_ms": 800}
+{"time": "18:49:09", "layer": null, "z": 65.0, "status": "processing", "seq": 12, "file": "layer_0012_z065.00.jpg", "park": 12, "ack_s": 0.43, "parked_at_ack": true, "told_s": 0.6, "dwell_ms": 800}
+{"time": "18:49:10", "layer": null, "z": 65.0, "status": "idle", "seq": 13, "file": "layer_9999_final.jpg"}

@@ -1,0 +1,198 @@
+-- Logs begin at Fri 2021-12-10 03:15:49 CST, end at Tue 2021-12-14 18:39:43 CST. --
+2021-12-11T15:06:52-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 3264, 'image_height_cam0': 2464, 'crop_width_cam0': 1000, 'crop_height_cam0': 1000, 'crop_xpos_cam0': 1132, 'crop_ypos_cam0': 732, 'flip_cam0': 2, 'exposure_cam0': 15000, 'frame_rate_cam0': 21, 'stale_frames_to_read_cam0': 2, 'image_width_cam1': 3424, 'image_height_cam1': 3424, 'crop_width_cam1': 1600, 'crop_height_cam1': 1200, 'crop_xpos_cam1': 1250, 'crop_ypos_cam1': 1450, 'flip_cam1': 0, 'exposure_cam1': 15000, 'frame_rate_cam1': 8, 'stale_frames_to_read_cam1': 2, 'gain_cam0': 1.0, 'gain_cam1': 1.0, 'led_port': 'auto', 'led_slave': None, 'led_pixels': 12, 'led_native_stride': True, 'win_ip': '192.168.56.101', 'jet_ip': '192.168.56.102', 'img_port': 5555, 'cmd_port': 5556, 'wait_timeout_s': 2.0, 'cmd_timeout_ms': 3000, 'inbox_poll_ms': 2000, 'inbox_decode': True}, 'id': 1796605150706}
+2021-12-11T15:06:52-0600 TuringMill python3[10928]: GST_ARGUS: Cleaning up
+2021-12-11T15:06:52-0600 TuringMill python3[10928]: CONSUMER: Done Success
+2021-12-11T15:06:52-0600 TuringMill python3[10928]: GST_ARGUS: Done Success
+2021-12-11T15:06:52-0600 TuringMill python3[10928]: GST_ARGUS: Cleaning up
+2021-12-11T15:06:52-0600 TuringMill kernel: tegra_soctherm 700e2000.soctherm: soctherm: trip temperature -2147483647 forced to -127000
+2021-12-11T15:06:52-0600 TuringMill python3[10928]: CONSUMER: Done Success
+2021-12-11T15:06:52-0600 TuringMill python3[10928]: GST_ARGUS: Done Success
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: NvArgusCameraSrc: Setting Exposure Time Range : '15000000 15000000'
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: NvArgusCameraSrc: Setting Gain Range : '1.0000 1.0000'
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: NvArgusCameraSrc: Setting ISP Digital Gain Range : '1 1'
+2021-12-11T15:06:53-0600 TuringMill nvargus-daemon[5313]: LSC: LSC surface is not based on full res!
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: Creating output stream
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: CONSUMER: Waiting until producer is connected...
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: Available Sensor modes :
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: 3264 x 2464 FR = 21.000000 fps Duration = 47619048 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: 3264 x 1848 FR = 28.000001 fps Duration = 35714284 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: 1920 x 1080 FR = 29.999999 fps Duration = 33333334 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: 1640 x 1232 FR = 29.999999 fps Duration = 33333334 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: 1280 x 720 FR = 59.999999 fps Duration = 16666667 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: 1280 x 720 FR = 120.000005 fps Duration = 8333333 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: Running with following settings:
+2021-12-11T15:06:53-0600 TuringMill python3[10928]:    Camera index = 0
+2021-12-11T15:06:53-0600 TuringMill python3[10928]:    Camera mode  = 0
+2021-12-11T15:06:53-0600 TuringMill python3[10928]:    Output Stream W = 3264 H = 2464
+2021-12-11T15:06:53-0600 TuringMill python3[10928]:    seconds to Run    = 0
+2021-12-11T15:06:53-0600 TuringMill python3[10928]:    Frame Rate = 21.000000
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: Setup Complete, Starting captures for 0 seconds
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: Starting repeat capture requests.
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: CONSUMER: Producer has connected; continuing.
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: [ WARN:0] global /home/nvidia/host/build_opencv/nv_opencv/modules/videoio/src/cap_gstreamer.cpp (933) open OpenCV | GStreamer warning: Cannot query video position: status=0, value=-1, duration=-1
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: NvArgusCameraSrc: Setting Exposure Time Range : '15000000 15000000'
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: NvArgusCameraSrc: Setting Gain Range : '1.0000 1.0000'
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: NvArgusCameraSrc: Setting ISP Digital Gain Range : '1 1'
+2021-12-11T15:06:53-0600 TuringMill nvargus-daemon[5313]: LSC: LSC surface is not based on full res!
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: Creating output stream
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: CONSUMER: Waiting until producer is connected...
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: Available Sensor modes :
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: 3264 x 2464 FR = 21.000000 fps Duration = 47619048 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: 3264 x 1848 FR = 28.000001 fps Duration = 35714284 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: 1920 x 1080 FR = 29.999999 fps Duration = 33333334 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: 1640 x 1232 FR = 29.999999 fps Duration = 33333334 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: 1280 x 720 FR = 59.999999 fps Duration = 16666667 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: 1280 x 720 FR = 120.000005 fps Duration = 8333333 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: Running with following settings:
+2021-12-11T15:06:53-0600 TuringMill python3[10928]:    Camera index = 1
+2021-12-11T15:06:53-0600 TuringMill python3[10928]:    Camera mode  = 0
+2021-12-11T15:06:53-0600 TuringMill python3[10928]:    Output Stream W = 3264 H = 2464
+2021-12-11T15:06:53-0600 TuringMill python3[10928]:    seconds to Run    = 0
+2021-12-11T15:06:53-0600 TuringMill python3[10928]:    Frame Rate = 21.000000
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: Setup Complete, Starting captures for 0 seconds
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: GST_ARGUS: Starting repeat capture requests.
+2021-12-11T15:06:53-0600 TuringMill python3[10928]: CONSUMER: Producer has connected; continuing.
+2021-12-11T15:06:54-0600 TuringMill python3[10928]: [ WARN:0] global /home/nvidia/host/build_opencv/nv_opencv/modules/videoio/src/cap_gstreamer.cpp (933) open OpenCV | GStreamer warning: Cannot query video position: status=0, value=-1, duration=-1
+2021-12-11T15:06:55-0600 TuringMill python3[10928]: PING request received:  {'cmd': 'ping', 'id': 1796605153790}
+2021-12-11T15:06:55-0600 TuringMill python3[10928]: CAPTURE request received for frame: TuringMill_cam1_1796605153790.png
+2021-12-11T15:06:55-0600 TuringMill python3[10928]: Frame TuringMill_cam1_1796605153790.png captured.
+2021-12-11T15:06:55-0600 TuringMill python3[10928]: GET FRAME request received for frame: TuringMill_cam1_1796605153790.png
+2021-12-11T15:06:55-0600 TuringMill python3[10928]: Spawning Thread to send frame: TuringMill_cam1_1796605153790.png
+2021-12-11T15:06:55-0600 TuringMill python3[10928]: dtype: uint8 shape: (1200, 1600, 3)
+2021-12-11T15:06:55-0600 TuringMill python3[10928]: Sent frame TuringMill_cam1_1796605153790.png
+2021-12-11T15:06:56-0600 TuringMill python3[10928]: FRAME RECEIVED acknowledgement for  TuringMill_cam1_1796605153790.png
+2021-12-11T15:06:56-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 3264, 'image_height_cam0': 2464, 'crop_width_cam0': 1000, 'crop_height_cam0': 1000, 'crop_xpos_cam0': 1132, 'crop_ypos_cam0': 732, 'flip_cam0': 2, 'exposure_cam0': 15000, 'frame_rate_cam0': 21, 'stale_frames_to_read_cam0': 2, 'image_width_cam1': 3424, 'image_height_cam1': 3424, 'crop_width_cam1': 1500, 'crop_height_cam1': 500, 'crop_xpos_cam1': 800, 'crop_ypos_cam1': 400, 'flip_cam1': 0, 'exposure_cam1': 15000, 'frame_rate_cam1': 21, 'stale_frames_to_read_cam1': 2, 'gain_cam0': 1.0, 'gain_cam1': 1.0, 'led_port': 'auto', 'led_slave': None, 'led_pixels': 12, 'led_native_stride': True, 'win_ip': '192.168.56.101', 'jet_ip': '192.168.56.102', 'img_port': 5555, 'cmd_port': 5556, 'wait_timeout_s': 2.0, 'cmd_timeout_ms': 3000, 'inbox_poll_ms': 2000, 'inbox_decode': True}, 'id': 1796605154604}
+2021-12-11T15:06:56-0600 TuringMill python3[10928]: GST_ARGUS: Cleaning up
+2021-12-11T15:06:56-0600 TuringMill kernel: tegra_soctherm 700e2000.soctherm: soctherm: trip temperature -2147483647 forced to -127000
+2021-12-11T15:06:56-0600 TuringMill python3[10928]: CONSUMER: Done Success
+2021-12-11T15:06:56-0600 TuringMill python3[10928]: GST_ARGUS: Done Success
+2021-12-11T15:06:56-0600 TuringMill python3[10928]: GST_ARGUS: Cleaning up
+2021-12-11T15:06:56-0600 TuringMill python3[10928]: CONSUMER: Done Success
+2021-12-11T15:06:56-0600 TuringMill python3[10928]: GST_ARGUS: Done Success
+2021-12-11T15:06:56-0600 TuringMill python3[10928]: GST_ARGUS: NvArgusCameraSrc: Setting Exposure Time Range : '15000000 15000000'
+2021-12-11T15:06:56-0600 TuringMill python3[10928]: GST_ARGUS: NvArgusCameraSrc: Setting Gain Range : '1.0000 1.0000'
+2021-12-11T15:06:56-0600 TuringMill python3[10928]: GST_ARGUS: NvArgusCameraSrc: Setting ISP Digital Gain Range : '1 1'
+2021-12-11T15:06:57-0600 TuringMill nvargus-daemon[5313]: LSC: LSC surface is not based on full res!
+2021-12-11T15:06:57-0600 TuringMill python3[10928]: GST_ARGUS: Creating output stream
+2021-12-11T15:06:57-0600 TuringMill python3[10928]: CONSUMER: Waiting until producer is connected...
+2021-12-11T15:06:57-0600 TuringMill python3[10928]: GST_ARGUS: Available Sensor modes :
+2021-12-11T15:06:57-0600 TuringMill python3[10928]: GST_ARGUS: 3264 x 2464 FR = 21.000000 fps Duration = 47619048 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:06:57-0600 TuringMill python3[10928]: GST_ARGUS: 3264 x 1848 FR = 28.000001 fps Duration = 35714284 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:06:57-0600 TuringMill python3[10928]: GST_ARGUS: 1920 x 1080 FR = 29.999999 fps Duration = 33333334 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:06:57-0600 TuringMill python3[10928]: GST_ARGUS: 1640 x 1232 FR = 29.999999 fps Duration = 33333334 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:06:57-0600 TuringMill python3[10928]: GST_ARGUS: 1280 x 720 FR = 59.999999 fps Duration = 16666667 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:06:57-0600 TuringMill python3[10928]: GST_ARGUS: 1280 x 720 FR = 120.000005 fps Duration = 8333333 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:06:57-0600 TuringMill python3[10928]: GST_ARGUS: Running with following settings:
+2021-12-11T15:06:57-0600 TuringMill python3[10928]:    Camera index = 0
+2021-12-11T15:06:57-0600 TuringMill python3[10928]:    Camera mode  = 0
+2021-12-11T15:06:57-0600 TuringMill python3[10928]:    Output Stream W = 3264 H = 2464
+2021-12-11T15:06:57-0600 TuringMill python3[10928]:    seconds to Run    = 0
+2021-12-11T15:06:57-0600 TuringMill python3[10928]:    Frame Rate = 21.000000
+2021-12-11T15:06:57-0600 TuringMill python3[10928]: GST_ARGUS: Setup Complete, Starting captures for 0 seconds
+2021-12-11T15:06:57-0600 TuringMill python3[10928]: GST_ARGUS: Starting repeat capture requests.
+2021-12-11T15:06:57-0600 TuringMill python3[10928]: CONSUMER: Producer has connected; continuing.
+2021-12-11T15:06:57-0600 TuringMill kernel: tegra_soctherm 700e2000.soctherm: soctherm: trip temperature -2147483647 forced to -127000
+2021-12-11T15:06:57-0600 TuringMill python3[10928]: [ WARN:0] global /home/nvidia/host/build_opencv/nv_opencv/modules/videoio/src/cap_gstreamer.cpp (933) open OpenCV | GStreamer warning: Cannot query video position: status=0, value=-1, duration=-1
+2021-12-11T15:06:57-0600 TuringMill python3[10928]: GST_ARGUS: NvArgusCameraSrc: Setting Exposure Time Range : '15000000 15000000'
+2021-12-11T15:06:57-0600 TuringMill python3[10928]: GST_ARGUS: NvArgusCameraSrc: Setting Gain Range : '1.0000 1.0000'
+2021-12-11T15:06:57-0600 TuringMill python3[10928]: GST_ARGUS: NvArgusCameraSrc: Setting ISP Digital Gain Range : '1 1'
+2021-12-11T15:06:57-0600 TuringMill nvargus-daemon[5313]: LSC: LSC surface is not based on full res!
+2021-12-11T15:06:57-0600 TuringMill python3[10928]: GST_ARGUS: Creating output stream
+2021-12-11T15:06:57-0600 TuringMill kernel: tegra_soctherm 700e2000.soctherm: soctherm: trip temperature -2147483647 forced to -127000
+2021-12-11T15:06:58-0600 TuringMill systemd[1]: nvargus-daemon.service: Main process exited, code=killed, status=11/SEGV
+2021-12-11T15:06:58-0600 TuringMill systemd[1]: nvargus-daemon.service: Failed with result 'signal'.
+2021-12-11T15:06:58-0600 TuringMill python3[10928]: (Argus) Error FileOperationFailed: Failed socket read: Connection reset by peer (in src/rpc/socket/common/SocketUtils.cpp, function readSocket(), line 79)
+2021-12-11T15:06:58-0600 TuringMill python3[10928]: (Argus) Error FileOperationFailed: Unexpected error in reading socket (in src/rpc/socket/client/ClientSocketManager.cpp, function recvThreadCore(), line 266)
+2021-12-11T15:06:58-0600 TuringMill python3[10928]: (Argus) Error FileOperationFailed: Receive worker failure, notifying 2 waiting threads (in src/rpc/socket/client/ClientSocketManager.cpp, function recvThreadCore(), line 340)
+2021-12-11T15:06:58-0600 TuringMill python3[10928]: (Argus) Error InvalidState: Argus client is exiting with 2 outstanding client threads (in src/rpc/socket/client/ClientSocketManager.cpp, function recvThreadCore(), line 357)
+2021-12-11T15:06:58-0600 TuringMill python3[10928]: (Argus) Error FileOperationFailed: Receiving thread terminated with error (in src/rpc/socket/client/ClientSocketManager.cpp, function recvThreadWrapper(), line 368)
+2021-12-11T15:06:58-0600 TuringMill python3[10928]: (Argus) Error FileOperationFailed: Client thread received an error from socket (in src/rpc/socket/client/ClientSocketManager.cpp, function send(), line 145)
+2021-12-11T15:06:58-0600 TuringMill python3[10928]: (Argus) Error FileOperationFailed:  (propagating from src/rpc/socket/client/SocketClientDispatch.cpp, function dispatch(), line 91)
+2021-12-11T15:06:58-0600 TuringMill python3[10928]: Error generated. /dvs/git/dirty/git-master_linux/multimedia/nvgstreamer/gst-nvarguscamera/gstnvarguscamerasrc.cpp, execute:791 Failed to create OutputStream
+2021-12-11T15:06:58-0600 TuringMill python3[10928]: (Argus) Error InvalidState: Receive thread is not running cannot send. (in src/rpc/socket/client/ClientSocketManager.cpp, function send(), line 96)
+2021-12-11T15:06:58-0600 TuringMill python3[10928]: (Argus) Error InvalidState:  (propagating from src/rpc/socket/client/SocketClientDispatch.cpp, function dispatch(), line 91)
+2021-12-11T15:06:58-0600 TuringMill python3[10928]: (Argus) Error InvalidState: Receive thread is not running cannot send. (in src/rpc/socket/client/ClientSocketManager.cpp, function send(), line 96)
+2021-12-11T15:06:58-0600 TuringMill python3[10928]: (Argus) Error InvalidState:  (propagating from src/rpc/socket/client/SocketClientDispatch.cpp, function dispatch(), line 91)
+2021-12-11T15:06:58-0600 TuringMill python3[10928]: (Argus) Error InvalidState: Receive thread is not running cannot send. (in src/rpc/socket/client/ClientSocketManager.cpp, function send(), line 96)
+2021-12-11T15:06:58-0600 TuringMill python3[10928]: (Argus) Error InvalidState:  (propagating from src/rpc/socket/client/SocketClientDispatch.cpp, function dispatch(), line 91)
+2021-12-11T15:06:58-0600 TuringMill python3[10928]: (Argus) Error InvalidState: Receive thread is not running cannot send. (in src/rpc/socket/client/ClientSocketManager.cpp, function send(), line 96)
+2021-12-11T15:06:58-0600 TuringMill python3[10928]: (Argus) Error InvalidState:  (propagating from src/rpc/socket/client/SocketClientDispatch.cpp, function dispatch(), line 91)
+2021-12-11T15:06:58-0600 TuringMill python3[10928]: (Argus) Error FileOperationFailed: Client thread received an error from socket (in src/rpc/socket/client/ClientSocketManager.cpp, function send(), line 145)
+2021-12-11T15:06:58-0600 TuringMill python3[10928]: (Argus) Error FileOperationFailed:  (propagating from src/rpc/socket/client/SocketClientDispatch.cpp, function dispatch(), line 91)
+2021-12-11T15:06:58-0600 TuringMill python3[10928]: (Argus) Error InvalidState: Receive thread is not running cannot send. (in src/rpc/socket/client/ClientSocketManager.cpp, function send(), line 96)
+2021-12-11T15:06:58-0600 TuringMill python3[10928]: (Argus) Error InvalidState:  (propagating from src/rpc/socket/client/SocketClientDispatch.cpp, function dispatch(), line 91)
+2021-12-11T15:06:58-0600 TuringMill python3[10928]: CONSUMER: Done Success
+2021-12-11T15:06:58-0600 TuringMill python3[10928]: [ WARN:0] global /home/nvidia/host/build_opencv/nv_opencv/modules/videoio/src/cap_gstreamer.cpp (933) open OpenCV | GStreamer warning: Cannot query video position: status=0, value=-1, duration=-1
+2021-12-11T15:06:58-0600 TuringMill systemd[1]: nvargus-daemon.service: Service hold-off time over, scheduling restart.
+2021-12-11T15:06:58-0600 TuringMill systemd[1]: nvargus-daemon.service: Scheduled restart job, restart counter is at 1.
+2021-12-11T15:06:58-0600 TuringMill systemd[1]: Stopped Argus daemon.
+2021-12-11T15:06:58-0600 TuringMill systemd[1]: Started Argus daemon.
+2021-12-11T15:07:28-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 3264, 'image_height_cam0': 2464, 'crop_width_cam0': 1000, 'crop_height_cam0': 1000, 'crop_xpos_cam0': 1132, 'crop_ypos_cam0': 732, 'flip_cam0': 2, 'exposure_cam0': 15000, 'frame_rate_cam0': 21, 'stale_frames_to_read_cam0': 2, 'image_width_cam1': 3424, 'image_height_cam1': 3424, 'crop_width_cam1': 1600, 'crop_height_cam1': 1200, 'crop_xpos_cam1': 1250, 'crop_ypos_cam1': 1450, 'flip_cam1': 0, 'exposure_cam1': 15000, 'frame_rate_cam1': 8, 'stale_frames_to_read_cam1': 2, 'gain_cam0': 1.0, 'gain_cam1': 1.0, 'led_port': 'auto', 'led_slave': None, 'led_pixels': 12, 'led_native_stride': True, 'win_ip': '192.168.56.101', 'jet_ip': '192.168.56.102', 'img_port': 5555, 'cmd_port': 5556, 'wait_timeout_s': 2.0, 'cmd_timeout_ms': 3000, 'inbox_poll_ms': 2000, 'inbox_decode': True}, 'id': 1796605186828}
+2021-12-11T15:07:28-0600 TuringMill python3[10928]: (Argus) Error InvalidState: Receive thread is not running cannot send. (in src/rpc/socket/client/ClientSocketManager.cpp, function send(), line 96)
+2021-12-11T15:07:28-0600 TuringMill python3[10928]: GST_ARGUS: Cleaning up
+2021-12-11T15:07:28-0600 TuringMill python3[10928]: (Argus) Error InvalidState: Receive thread is not running cannot send. (in src/rpc/socket/client/ClientSocketManager.cpp, function send(), line 96)
+2021-12-11T15:07:28-0600 TuringMill python3[10928]: (Argus) Error InvalidState:  (propagating from src/rpc/socket/client/SocketClientDispatch.cpp, function dispatch(), line 91)
+2021-12-11T15:07:29-0600 TuringMill systemd[1]: camserver.service: Main process exited, code=killed, status=11/SEGV
+2021-12-11T15:07:29-0600 TuringMill systemd[1]: camserver.service: Failed with result 'signal'.
+2021-12-11T15:07:30-0600 TuringMill systemd[1]: camserver.service: Service hold-off time over, scheduling restart.
+2021-12-11T15:07:30-0600 TuringMill systemd[1]: camserver.service: Scheduled restart job, restart counter is at 2.
+2021-12-11T15:07:30-0600 TuringMill systemd[1]: Stopped Jetson CSI Camera Trigger Server.
+2021-12-11T15:07:30-0600 TuringMill systemd[1]: Started Jetson CSI Camera Trigger Server.
+2021-12-11T15:07:33-0600 TuringMill nvargus-daemon[17618]: === NVIDIA Libargus Camera Service (0.98.3)=== Listening for connections...=== python3[17659]: Connection established (7F88B041D0)OFParserListModules: module list: /proc/device-tree/tegra-camera-platform/modules/module0
+2021-12-11T15:07:33-0600 TuringMill nvargus-daemon[17618]: OFParserListModules: module list: /proc/device-tree/tegra-camera-platform/modules/module1
+2021-12-11T15:07:33-0600 TuringMill nvargus-daemon[17618]: OFParserGetVirtualDevice: NVIDIA Camera virtual enumerator not found in proc device-tree
+2021-12-11T15:07:33-0600 TuringMill nvargus-daemon[17618]: ---- imager: No override file found. ----
+2021-12-11T15:07:33-0600 TuringMill nvargus-daemon[17618]: LSC: LSC surface is not based on full res!
+2021-12-11T15:07:33-0600 TuringMill nvargus-daemon[17618]: ---- imager: No override file found. ----
+2021-12-11T15:07:33-0600 TuringMill nvargus-daemon[17618]: LSC: LSC surface is not based on full res!
+2021-12-11T15:07:33-0600 TuringMill python3[17659]: GST_ARGUS: NvArgusCameraSrc: Setting Exposure Time Range : '15000000 15000000'
+2021-12-11T15:07:33-0600 TuringMill python3[17659]: GST_ARGUS: NvArgusCameraSrc: Setting Gain Range : '1.0000 1.0000'
+2021-12-11T15:07:33-0600 TuringMill python3[17659]: GST_ARGUS: NvArgusCameraSrc: Setting ISP Digital Gain Range : '1 1'
+2021-12-11T15:07:33-0600 TuringMill nvargus-daemon[17618]: === python3[17659]: CameraProvider initialized (0x7f849a1340)LSC: LSC surface is not based on full res!
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: GST_ARGUS: Creating output stream
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: CONSUMER: Waiting until producer is connected...
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: GST_ARGUS: Available Sensor modes :
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: GST_ARGUS: 3264 x 2464 FR = 21.000000 fps Duration = 47619048 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: GST_ARGUS: 3264 x 1848 FR = 28.000001 fps Duration = 35714284 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: GST_ARGUS: 1920 x 1080 FR = 29.999999 fps Duration = 33333334 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: GST_ARGUS: 1640 x 1232 FR = 29.999999 fps Duration = 33333334 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: GST_ARGUS: 1280 x 720 FR = 59.999999 fps Duration = 16666667 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: GST_ARGUS: 1280 x 720 FR = 120.000005 fps Duration = 8333333 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: GST_ARGUS: Running with following settings:
+2021-12-11T15:07:34-0600 TuringMill python3[17659]:    Camera index = 0
+2021-12-11T15:07:34-0600 TuringMill python3[17659]:    Camera mode  = 0
+2021-12-11T15:07:34-0600 TuringMill python3[17659]:    Output Stream W = 3264 H = 2464
+2021-12-11T15:07:34-0600 TuringMill python3[17659]:    seconds to Run    = 0
+2021-12-11T15:07:34-0600 TuringMill python3[17659]:    Frame Rate = 21.000000
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: GST_ARGUS: Setup Complete, Starting captures for 0 seconds
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: GST_ARGUS: Starting repeat capture requests.
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: CONSUMER: Producer has connected; continuing.
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: [ WARN:0] global /home/nvidia/host/build_opencv/nv_opencv/modules/videoio/src/cap_gstreamer.cpp (933) open OpenCV | GStreamer warning: Cannot query video position: status=0, value=-1, duration=-1
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: GST_ARGUS: NvArgusCameraSrc: Setting Exposure Time Range : '15000000 15000000'
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: GST_ARGUS: NvArgusCameraSrc: Setting Gain Range : '1.0000 1.0000'
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: GST_ARGUS: NvArgusCameraSrc: Setting ISP Digital Gain Range : '1 1'
+2021-12-11T15:07:34-0600 TuringMill nvargus-daemon[17618]: LSC: LSC surface is not based on full res!
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: GST_ARGUS: Creating output stream
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: CONSUMER: Waiting until producer is connected...
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: GST_ARGUS: Available Sensor modes :
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: GST_ARGUS: 3264 x 2464 FR = 21.000000 fps Duration = 47619048 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: GST_ARGUS: 3264 x 1848 FR = 28.000001 fps Duration = 35714284 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: GST_ARGUS: 1920 x 1080 FR = 29.999999 fps Duration = 33333334 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: GST_ARGUS: 1640 x 1232 FR = 29.999999 fps Duration = 33333334 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: GST_ARGUS: 1280 x 720 FR = 59.999999 fps Duration = 16666667 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: GST_ARGUS: 1280 x 720 FR = 120.000005 fps Duration = 8333333 ; Analog Gain range min 1.000000, max 10.625000; Exposure Range min 13000, max 683709000;
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: GST_ARGUS: Running with following settings:
+2021-12-11T15:07:34-0600 TuringMill python3[17659]:    Camera index = 1
+2021-12-11T15:07:34-0600 TuringMill python3[17659]:    Camera mode  = 0
+2021-12-11T15:07:34-0600 TuringMill python3[17659]:    Output Stream W = 3264 H = 2464
+2021-12-11T15:07:34-0600 TuringMill python3[17659]:    seconds to Run    = 0
+2021-12-11T15:07:34-0600 TuringMill python3[17659]:    Frame Rate = 21.000000
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: GST_ARGUS: Setup Complete, Starting captures for 0 seconds
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: GST_ARGUS: Starting repeat capture requests.
+2021-12-11T15:07:34-0600 TuringMill python3[17659]: CONSUMER: Producer has connected; continuing.
+2021-12-11T15:07:35-0600 TuringMill python3[17659]: [ WARN:0] global /home/nvidia/host/build_opencv/nv_opencv/modules/videoio/src/cap_gstreamer.cpp (933) open OpenCV | GStreamer warning: Cannot query video position: status=0, value=-1, duration=-1
+2021-12-11T15:07:41-0600 TuringMill python3[17659]: LED ring control ONLINE (/dev/ttyUSB0, slave 18, native_stride=True)
+2021-12-11T15:08:01-0600 TuringMill python3[17659]: On-board classifier loaded (/home/turing/wp3/engines, fp32)
+2021-12-11T15:08:01-0600 TuringMill python3[17659]: Command server listening on tcp://0.0.0.0:5556
+2021-12-11T15:08:01-0600 TuringMill python3[17659]: Image PUSH bind on :5555
+2021-12-11T15:08:01-0600 TuringMill python3[17659]: Ready. Command on :5556, IMG PUSH connect on 192.168.56.101:5555

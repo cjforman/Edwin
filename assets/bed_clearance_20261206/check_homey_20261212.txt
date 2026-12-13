@@ -1,0 +1,15 @@
+before: idle tool -1 {'X': (0, False), 'Y': (0, False), 'Z': (0, False), 'C': (0, False)}
+SENT: G28 Y
+  took 9.0 s, Z seen 3.716 to 65.0 in 26 reads, reply: (none)
+after the cold Y home: {'X': (0, False), 'Y': (-47.0, True), 'Z': (65.0, False), 'C': (0, False)}
+PART 1 PASS (bed went to 65.0, wanted 65.0; Y homed True)
+SENT: G90
+  took 1.8 s, Z seen 65.0 to 65.0 in 5 reads, reply: (none)
+SENT: G53 G1 H2 Z100 F1200
+  took 2.7 s, Z seen 72.981 to 100.0 in 7 reads, reply: (none)
+after lowering: {'X': (0, False), 'Y': (-47.0, True), 'Z': (100.0, False), 'C': (0, False)}
+SENT: G28 Y
+  took 3.0 s, Z seen 100.0 to 100.0 in 9 reads, reply: (none)
+after the second Y home: {'X': (0, False), 'Y': (-47.0, True), 'Z': (100.0, False), 'C': (0, False)}
+PART 2 PASS (Z seen 100.0 to 100.0 during the home, ends at 100.0; Y homed True)
+end: idle tool -1

@@ -1,0 +1,31 @@
+The wait for the picture at the timelapse park, tried dry on the Duet, 2026-12-06 18:47 to 18:50
+Duet 2 WiFi, RepRapFirmware 3.5.4. Printer idle, cold, not homed, no tool on the carriage.
+
+dry.py writes a job of "parks" that move nothing: the M400, the signal, the wait and the leaving exactly as
+toolchanger.frame_parks writes them. The job notes its own stand at each park from the Duet's clock
+(state.upTime * 1000 + state.msUpTime, into global.hsLog). No motion, no heat, no tool.
+
+Sent to the printer, three times: one Wi-Fi upload of 0:/gcodes/edwin_handshake_dry.gcode, one
+M32 "0:/gcodes/edwin_handshake_dry.gcode", object-model reads, and one delete of that file. In run A,
+timelapse.py also set global.frameShot twelve times; in run C, slow.py set it four times.
+Sent to the Jetson, run A only: camera 1's print view (update), 13 captures, SymbolicTM's settings restored.
+0:/sys/stop.g and cancel.g do not exist on the card (asked before each run).
+
+Run B: nobody answers. global.frameWait = 2000, global.frameMiss starts at 0, 6 parks.
+  stand, ms: 2054 2196 2052 810 809 810
+  The first three wait the whole 2000 ms of dwells (40 turns of G4 P50; the firmware adds 1 to 5 ms a turn),
+  each counted unanswered; from the fourth the head stands for global.frameDwell (800) and waits no more.
+
+Run A: timelapse.py --park answers. frameWait = 10000, frameMiss starts at 3, 12 parks.
+  stand, ms: 813 391 417 446 520 555 572 500 625 553 571 676
+  The first park is the plain 800 ms stand (frameMiss was 3); it was answered inside the stand, so the
+  count went back to 0 and every later park waited for the picture and left when told.
+  All 12 frames: parked_at_ack true. The Jetson had the picture 0.27 to 0.43 s after the poll that saw
+  the signal; the job had been told 0.42 to 0.60 s after it (runA_frames.jsonl, runA_timelapse.log).
+
+Run C: the picture comes 4 s late (slow.py stands in for timelapse.py). frameWait = 10000, 4 parks.
+  stand, ms: 4353 4458 4447 4359
+  answered 4.13 to 4.18 s after the signal; the head was still held each time (runC_slow.out).
+  This is this morning's fault (pictures 3.4 to 5.7 s late against a stand of 0.8 s) with the wait in place.
+
+Not tried: a real park with motion, a print, a request that is really lost on the Wi-Fi.

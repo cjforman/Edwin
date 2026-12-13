@@ -1,0 +1,92 @@
+2021-12-10T03:15:54-0600 TuringMill systemd[1]: Started Argus daemon.
+2021-12-10T03:15:54-0600 TuringMill systemd[1]: Started Jetson CSI Camera Trigger Server.
+2021-12-10T03:16:41-0600 TuringMill python3[5327]: Ready. Command on :5556, IMG PUSH connect on 192.168.56.101:5555
+2021-12-10T03:17:13-0600 TuringMill python3[5327]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 3264
+2021-12-10T03:17:22-0600 TuringMill python3[5327]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 3264
+2021-12-10T03:17:55-0600 TuringMill python3[5327]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 3264
+2021-12-10T09:20:13-0600 TuringMill python3[5327]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 3264
+2021-12-10T12:15:41-0600 TuringMill python3[5327]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 3264
+2021-12-10T12:15:44-0600 TuringMill python3[5327]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 3264
+2021-12-10T12:17:14-0600 TuringMill python3[5327]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 3264
+2021-12-10T12:17:17-0600 TuringMill python3[5327]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 3264
+2021-12-10T12:18:22-0600 TuringMill python3[5327]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 3264
+2021-12-10T12:18:25-0600 TuringMill python3[5327]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 3264
+2021-12-10T12:21:43-0600 TuringMill python3[5327]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 3264
+2021-12-10T12:21:46-0600 TuringMill python3[5327]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 3264
+2021-12-10T12:23:30-0600 TuringMill python3[5327]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 3264
+2021-12-10T12:23:34-0600 TuringMill python3[5327]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 3264
+2021-12-10T12:39:44-0600 TuringMill python3[5327]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 3264
+2021-12-10T12:40:07-0600 TuringMill python3[5327]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 3264
+2021-12-10T12:40:12-0600 TuringMill python3[5327]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 3264
+2021-12-10T12:40:15-0600 TuringMill python3[5327]:     raise RuntimeError(f"Failed to open camera sensor-id={sensor_id}")
+2021-12-10T12:40:15-0600 TuringMill python3[5327]: RuntimeError: Failed to open camera sensor-id=1
+2021-12-10T12:40:34-0600 TuringMill systemd[1]: camserver.service: Scheduled restart job, restart counter is at 1.
+2021-12-10T12:40:34-0600 TuringMill systemd[1]: Started Jetson CSI Camera Trigger Server.
+2021-12-10T12:41:02-0600 TuringMill python3[10928]: Ready. Command on :5556, IMG PUSH connect on 192.168.56.101:5555
+2021-12-10T12:41:19-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T12:41:22-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T12:41:26-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T12:50:34-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T12:50:38-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T13:05:47-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T13:05:51-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T13:05:59-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T13:49:02-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T16:13:07-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T16:13:11-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T16:14:12-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T16:14:16-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T16:14:25-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T16:56:19-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T18:15:23-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T18:15:27-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T18:16:18-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T18:16:22-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T18:19:48-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T18:19:52-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T18:20:42-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T18:20:46-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T18:21:15-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T18:21:18-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T18:30:48-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T18:30:52-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T18:37:25-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T18:37:29-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T18:37:44-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T18:37:48-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T18:37:57-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T19:22:03-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T19:39:54-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T19:39:58-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T19:40:06-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T19:52:00-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T20:13:17-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T20:13:21-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T20:14:11-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T20:14:15-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T20:29:18-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T20:29:22-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T20:48:01-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T20:48:05-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T20:48:22-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-10T22:14:22-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-11T05:27:56-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-11T05:28:00-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-11T05:28:25-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-11T06:56:02-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-11T14:56:20-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-11T14:56:54-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-11T15:06:52-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-11T15:06:56-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-11T15:06:58-0600 TuringMill systemd[1]: nvargus-daemon.service: Main process exited, code=killed, status=11/SEGV
+2021-12-11T15:06:58-0600 TuringMill python3[10928]: Error generated. /dvs/git/dirty/git-master_linux/multimedia/nvgstreamer/gst-nv
+2021-12-11T15:06:58-0600 TuringMill systemd[1]: nvargus-daemon.service: Scheduled restart job, restart counter is at 1.
+2021-12-11T15:06:58-0600 TuringMill systemd[1]: Started Argus daemon.
+2021-12-11T15:07:28-0600 TuringMill python3[10928]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-11T15:07:29-0600 TuringMill systemd[1]: camserver.service: Main process exited, code=killed, status=11/SEGV
+2021-12-11T15:07:30-0600 TuringMill systemd[1]: camserver.service: Scheduled restart job, restart counter is at 2.
+2021-12-11T15:07:30-0600 TuringMill systemd[1]: Started Jetson CSI Camera Trigger Server.
+2021-12-11T15:08:01-0600 TuringMill python3[17659]: Ready. Command on :5556, IMG PUSH connect on 192.168.56.101:5555
+2021-12-11T20:57:49-0600 TuringMill python3[17659]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-14T18:21:02-0600 TuringMill python3[17659]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326
+2021-12-14T18:21:07-0600 TuringMill python3[17659]: UPDATE request received:  {'cmd': 'update', 'params': {'image_width_cam0': 326

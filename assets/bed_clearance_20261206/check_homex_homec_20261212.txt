@@ -1,0 +1,17 @@
+before: idle tool -1 {'X': (150.0, True), 'Y': (-49.0, True), 'Z': (65.0, True), 'C': (240.997, True)}
+SENT: G90
+  took 1.6 s, Z seen 65.0 to 65.0 in 5 reads, reply: (none)
+SENT: G53 G1 Z100 F1200
+  took 3.0 s, Z seen 70.956 to 100.0 in 9 reads, reply: (none)
+after lowering: {'X': (150.0, True), 'Y': (-49.0, True), 'Z': (100.0, True), 'C': (240.997, True)}
+SENT: G28 X
+  took 6.2 s, Z seen 100.0 to 100.0 in 18 reads, reply: (none)
+after the X home: {'X': (-30.0, True), 'Y': (-47.0, True), 'Z': (100.0, True), 'C': (240.997, True)}
+X HOME PASS (Z seen 100.0 to 100.0, ends at 100.0; X homed True, Y homed True)
+SENT: G28 C
+  took 11.1 s, Z seen 100.0 to 100.0 in 32 reads, reply: (none)
+after the coupler home: {'X': (-30.0, True), 'Y': (-47.0, True), 'Z': (100.0, True), 'C': (240.997, True)}
+COUPLER HOME PASS (Z seen 100.0 to 100.0, ends at 100.0; C homed True)
+SENT: G53 G1 Z65 F1200
+  took 2.6 s, Z seen 65.0 to 93.921 in 8 reads, reply: (none)
+end: idle tool -1 {'X': (-30.0, True), 'Y': (-47.0, True), 'Z': (65.0, True), 'C': (240.997, True)}
