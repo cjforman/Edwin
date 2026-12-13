@@ -263,6 +263,47 @@ size is checked (`"size"` in `frames.jsonl`): one of another size is
 logged at once as `WRONG VIEW`, marked `"wrong_view": true`, left out of
 the movie, and the view is set and checked again for the next frame.
 
+**The pick-up is checked with a frame (2026-12-12; built and tested
+offline, switched off until it has been tried on the printer).** The
+check is off as shipped (`"enabled": false` in `calib/tool_check.json`):
+`agent.py` says `the pick-up of T2 is NOT CHECKED` before every print
+and the job runs as it did before. It is to be switched on once a frame
+from an Edwin job at T2's park, with the tool and without, has been
+judged right. What follows is how it works when it is on. The Duet's `tpre<n>.g` drives into the dock, locks the
+coupler and drives out, and nothing tests the result; the firmware
+reports the tool as selected either way. On 2026-12-12 recorder_v3p ran
+four layers in twenty minutes with T2 still in its dock. SymbolicTM has
+checked its tool changes with the corner camera since 2026-11-07
+(`dock_verify.judge_head`), and `toolcheck.py` is that check for a
+print. After every pick-up the job stands where the macro ends (T2:
+machine X212.5 Y150), adds one to `global.toolAsk` and waits
+(`toolchanger.pickup_check_code`). `timelapse.py` sees the question,
+checks that the head is at that park, takes one frame of the whole
+sensor (half size, shrunk on the Jetson), and compares the tool's window
+with two reference crops, the head empty and the head with the tool
+(`calib/tool_check.json`, `calib/tool_check/dock<n>/`). Only "with tool"
+passes: the job is told through `global.toolOk` and `global.toolSeen`
+and goes on to heat and wipe. An empty head, a doubtful one, a head that
+is not at the park, no frame, or no answer within 180 s
+(`global.toolWait`) ends the job there: its own lines turn both heaters
+off, set `global.toolFault` and `abort`. Nothing moves, because where
+the tool is, is not known, and the firmware's idea of the tool is left
+as it is for the same reason. `agent.py` then refuses every print until
+someone has looked and run `python agent.py HOST tool-ok`. The frame of
+every check is kept in `<job>/timelapse/toolcheck/`, with a line in
+`toolcheck.jsonl`. The look changes the camera's view to the whole
+sensor and back, so the print view is proved again with a frame
+afterwards. What is not covered: T1 and T3 have no reference pictures,
+so for them the job's wait stays off and the log says `NOT CHECKED`
+before the print; T2's references are SymbolicTM's of
+2026-11-07 and have not been confirmed with a frame from an Edwin print;
+T2's window votes whole, with no room for the park's jitter, so a head a
+millimetre off reads "uncertain" and stops the job; a job in two tools
+does not carry the check yet (`multitool.check_multi` has its own rules
+for what follows a tool change); and a print started from the Duet's own
+page is not checked (the job waits only while `global.toolCheck` is 1,
+which `agent.py` sets around a print whose timelapse is running).
+
 **Changing Edwin.** Edit here, run `python -m pytest tests -q` (106 tests,
 about 50 s; the OpenSCAD, PrusaSlicer and Blender ones skip where those
 are missing), commit, push. The parts folder is never touched by git and
@@ -282,6 +323,7 @@ this repo never holds a part, a credential or the home network's name
 | `profiles/` | the E3D PrusaSlicer presets Edwin slices a bare STL with (see its README) |
 | `timelapse.py`, `jetson_cam.py` | per-layer frames from Jetson camera 1 into an MP4; `python jetson_cam.py light off` if the ring is left on |
 | `bed.py`, `calib/` | is the bed clear: a camera 1 picture scored against the empty-bed reference |
+| `toolcheck.py`, `calib/tool_check.json`, `calib/tool_check/` | is the tool on the head after a pick-up: the corner camera's frame judged against two references, and the job told |
 | `cam_preview.py`, `focus_map.py` | camera aiming and focus aids |
 | `tests/` | offline tests against a fake Duet with fault injection; `test_part.py` also drives OpenSCAD, PrusaSlicer and Blender when installed |
 | `firmware/` | DuetWiFiServer 2.2.0 (installed 2026-10-28) and the 1.23 release it replaced: Duet's binaries, no credentials |

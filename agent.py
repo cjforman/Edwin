@@ -13,6 +13,7 @@ A target may be a path or a bare part name: ``print cube30_m3 --yes`` prints
   python agent.py HOST print MODEL.stl|.3mf|.scad --slice [--center X,Y] [--ini PROFILE.ini ...] --tool 2 --yes
   python agent.py HOST watch [NAME] [--timelapse [DIR]]  follow a print already running
   python agent.py HOST delete NAME.gcode                 remove a job file from the printer
+  python agent.py HOST tool-ok                           after a failed pick-up check, once the machine is put right
 
 Slicing: a .scad is rendered to STL first (part.py); an STL is sliced with
 the E3D presets in profiles/ (printer, print, filament; --ini replaces them)
@@ -176,6 +177,11 @@ def slice_model(model, inis, tool, center=None, overrides=None, job=None, wall=T
             text = fixed
             with open(out, "w", encoding="utf-8", newline="\n") as f:
                 f.write(text)
+    checked = toolchanger.pickup_checks(text)    # after every pick-up the job waits to be told the tool is on
+    if checked != text:
+        text = checked
+        with open(out, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
     if tool not in toolchanger.FRAME_PARK_TOOLS:
         log(NO_PARKS_FOR_TOOL.format(tool=tool))
         return out
@@ -480,6 +486,13 @@ def prepared_gcode(path, tool, job=None):
         if problems:
             raise SystemExit(f"{path} still fails after prepare:\n  " + "\n  ".join(problems))
         changed = True
+    if summary["pickups"] and not summary["pickup_checks"]:    # sliced before 2026-12-12: no pick-up check
+        with_checks = toolchanger.pickup_checks(text)
+        problems, checked = toolchanger.check(with_checks, tool)
+        if problems:
+            raise SystemExit(f"{path} fails the checks with the pick-up check added:\n  " + "\n  ".join(problems))
+        text, summary, changed = with_checks, checked, True
+        log(f"added the pick-up check after {summary['pickup_checks']} pick-up(s)")
     if not summary["frame_parks"] and tool not in toolchanger.FRAME_PARK_TOOLS:
         log(NO_PARKS_FOR_TOOL.format(tool=tool))
     elif not summary["frame_parks"]:
@@ -816,10 +829,84 @@ def job_outcome(final, p):
     return "completed" if seconds > 0 else "cancelled"
 
 
+TOOL_OK = "python agent.py HOST tool-ok"
+
+
+def tool_fault(d):
+    """Why no print may start after a pick-up that was not confirmed, or None (global.toolFault, set by the job)."""
+    if not (d.model("global", "d99vn") or {}).get(toolchanger.TOOL_FAULT_GLOBAL):
+        return None
+    return (f"the last pick-up was not confirmed by the camera (global.{toolchanger.TOOL_FAULT_GLOBAL} is set on "
+            "the Duet): the tool may be in its dock, on the head or between, and the firmware's idea of it may "
+            f"be wrong. Look at the machine, put the tool in its dock and the firmware right, then: {TOOL_OK}")
+
+
+def clear_tool_fault(d):
+    """The owner has put the machine right after a failed pick-up check: prints may start again."""
+    have = (d.model("global", "d99vn") or {}).get(toolchanger.TOOL_FAULT_GLOBAL)
+    if not have:
+        log(f"global.{toolchanger.TOOL_FAULT_GLOBAL} is not set: nothing to clear")
+        return
+    d.set_global(toolchanger.TOOL_FAULT_GLOBAL, 0)
+    log(f"global.{toolchanger.TOOL_FAULT_GLOBAL} = 0 on the Duet: prints may start again")
+
+
+def arm_tool_check(d, tool, summary, timelapse):
+    """Turn the pick-up check on for the print about to start; returns True when the job will wait for an answer.
+
+    The job waits after each pick-up only while global.toolCheck is above 0
+    (toolchanger.pickup_check_code), and timelapse.py is what answers, so
+    without it the check stays off. It stays off too for a tool that cannot
+    be judged (no reference pictures, or the check switched off in
+    calib/tool_check.json): the job then runs as it did before the check
+    existed. Either way that is said in capitals, before the print. The
+    counters start from 0, as the park counters do.
+    """
+    names = toolchanger
+    import toolcheck
+    why = ("the file has no pick-up check" if not summary.get("pickup_checks")
+           else "timelapse.py answers the check and there is no timelapse" if not timelapse
+           else toolcheck.why_unchecked(tool))
+    if why:
+        if (d.model("global", "d99vn") or {}).get(names.TOOL_CHECK_GLOBAL):
+            d.set_global(names.TOOL_CHECK_GLOBAL, 0)
+        log(f"WARNING: the pick-up of T{tool} is NOT CHECKED on this print: {why}. If the tool stays in its dock "
+            "the job prints on without it")
+        return False
+    for counter in (names.TOOL_ASK_GLOBAL, names.TOOL_SEEN_GLOBAL, names.TOOL_OK_GLOBAL):
+        d.set_global(counter, 0)
+    d.set_global(names.TOOL_WANT_GLOBAL, -1)
+    d.set_global(names.TOOL_WAIT_GLOBAL, names.TOOL_WAIT_MS)
+    d.set_global(names.TOOL_FAULT_GLOBAL, 0)
+    d.set_global(names.TOOL_CHECK_GLOBAL, 1)
+    log(f"pick-up check on (global.{names.TOOL_CHECK_GLOBAL} = 1): after each of the "
+        f"{summary['pickup_checks']} pick-up(s) the job stands at the tool's park until timelapse.py has seen "
+        f"T{tool} on the head with the corner camera (at most {names.TOOL_WAIT_MS / 1000:g} s), and stops "
+        "itself with the heaters off if it has not")
+    return True
+
+
+def disarm_tool_check(d):
+    """After the print: a job started from the Duet's own page later does not wait for an answer nobody gives."""
+    try:
+        d.set_global(toolchanger.TOOL_CHECK_GLOBAL, 0)
+    except Exception as e:
+        log(f"could not set global.{toolchanger.TOOL_CHECK_GLOBAL} back to 0 ({e}): a print started without Edwin "
+            "would wait for its pick-up to be confirmed and stop; set it to 0 by hand")
+
+
+def toolchecks_of(timelapse_dir):
+    """Where the frames of a print's pick-up checks are kept (toolcheck.FRAMES_DIR)."""
+    return os.path.join(timelapse_dir or "", "toolcheck")
+
+
 def print_job(d, path, tool, port, verify, start, timelapse_dir=None, poll=3.0, job=None, bed_clear=False,
               view=None, frame_dwell=None):
     path, summary = prepared_gcode(path, tool, job)
     log("checked: " + json.dumps(summary))
+    fault = tool_fault(d)
+    if fault:
+        raise SystemExit(fault)
     st = ensure_homed(d) if start else d.status()
     problems = duet.preflight(st, tool)
     if problems:
@@ -865,19 +952,30 @@ def print_job(d, path, tool, port, verify, start, timelapse_dir=None, poll=3.0, 
     if proc is not None and not timelapse_running(proc):  # stopped, or the camera does not give the print view
         raise SystemExit(f"{timelapse_not_running(proc)}: not starting the "
                          f"print; the file is on the printer as {up['remote']}")
-    reply = d.start(name)
-    log(f"started {name}: {str(reply).strip()[:120]!r}")
+    # the pick-up check, armed only now: timelapse.py, which answers it, is running (recorder_v3p, 2026-12-12,
+    # ran four layers with T2 still in its dock)
+    armed = arm_tool_check(d, tool, summary, proc is not None)
     try:
-        final = watch(d, poll=poll)
-    except BaseException:
-        if at_night():
-            try:
-                heat_off(d, tool)
-            except Exception as e:
-                log(f"could not turn the heaters off: {e}")
-        raise
+        reply = d.start(name)
+        log(f"started {name}: {str(reply).strip()[:120]!r}")
+        try:
+            final = watch(d, poll=poll)
+        except BaseException:
+            if at_night():
+                try:
+                    heat_off(d, tool)
+                except Exception as e:
+                    log(f"could not turn the heaters off: {e}")
+            raise
+        finally:
+            finish_timelapse(proc)
     finally:
-        finish_timelapse(proc)
+        if armed:
+            disarm_tool_check(d)
+    fault = tool_fault(d)
+    if fault:
+        log(f"TOOL CHECK FAILED: the job stopped itself after a pick-up, with the heaters off and nothing moved; "
+            f"see timelapse.log and {toolchecks_of(timelapse_dir)} for the frame. {fault}")
     p = d.job_progress()
     outcome = job_outcome(final, p)
     heaters = d.model("heat.heaters", "d99vn")
@@ -904,7 +1002,8 @@ def timelapse_dir(option, job):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("host")
-    ap.add_argument("action", choices=("status", "link", "home", "upload", "print", "watch", "delete", "frame-dwell"))
+    ap.add_argument("action", choices=("status", "link", "home", "upload", "print", "watch", "delete", "frame-dwell",
+                                      "tool-ok"))
     ap.add_argument("target", nargs="?", help="G-code file, model (with --slice), or job name; "
                                               "for frame-dwell, milliseconds (none: show it)")
     ap.add_argument("--tool", type=int, default=2)
@@ -971,6 +1070,9 @@ def main(argv=None):
             return 0
         if a.action == "home":
             log(f"homed: {json.dumps(ensure_homed(d)['homed'])}")
+            return 0
+        if a.action == "tool-ok":
+            clear_tool_fault(d)
             return 0
         if a.action == "frame-dwell":
             if a.target is None:

@@ -98,6 +98,7 @@ import cv2
 import duet
 import jetson_cam
 import toolchanger
+import toolcheck
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -463,6 +464,47 @@ def park_shot(cam, led, d, t_poll, count):
     return shot
 
 
+def pickup_check(cam, d, keeper, cfg, base, want, count, out_dir, say):
+    """Answer the job's question after pick-up number ``count``: is tool ``want`` on the head?
+
+    The job stands at the tool's park until it is answered
+    (toolchanger.pickup_check_code), and stops itself when the answer is
+    not "on the head" or does not come. toolcheck.check_pickup looks; the
+    job is told at once; then the print view, which the look replaced with
+    the whole sensor, is set again and proved with a frame. Returns the
+    verdict, with "told" (False when the Duet could not be told: the job
+    then stops when its wait runs out) and "view_restored".
+    """
+    tool = int(want) if isinstance(want, (int, float)) else None
+    try:
+        v = toolcheck.check_pickup(cam, d, cfg, base, tool, count, out_dir, say)
+    except Exception as e:  # nothing the look does may end the timelapse; an unanswered job stops itself
+        v = {"time": time.strftime("%H:%M:%S"), "count": count, "tool": tool, "state": "error", "ok": False,
+             "why": f"{type(e).__name__}: {str(e)[:200]}", "details": None, "frame": None}
+        say(f"TOOL CHECK FAILED: pick-up {count}, T{tool}: the check itself went wrong ({v['why']})")
+    try:
+        toolcheck.answer(d, count, v["ok"])
+        v["told"] = True
+    except Exception as e:
+        v["told"] = False
+        say(f"TOOL CHECK: the job could NOT be told ({str(e)[:160]}): it stops itself when its wait runs out "
+            f"(global.{toolchanger.TOOL_WAIT_GLOBAL})")
+    if v["state"] in ("with_tool", "empty", "uncertain", "no_frame"):  # the view was changed, or may have been
+        try:
+            got = keeper.start(VIEW_AGAIN_WAIT * 3)
+            v["view_restored"] = True
+            say(f"tool check: the print view is set again and a frame shows it ({got['size'][0]}x{got['size'][1]})")
+        except Exception as e:
+            v["view_restored"] = False
+            say(f"tool check: setting the print view again FAILED ({e}): the next frame that is not the print "
+                "view is reported and the view set once more")
+    try:
+        toolcheck.record(out_dir, v)
+    except OSError as e:
+        say(f"tool check: the record could not be written ({e})")
+    return v
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("host")
@@ -518,6 +560,7 @@ def main():
     last_layer, last_z, seq, failures, idle_since = None, None, next_seq(frames), 0, None
     job, heaters, seen = {}, [], False
     status, status_at, z, last_at, arrived = None, 0.0, None, None, 0
+    tool_cfg, last_ask, asked, want = toolcheck.load_config(), None, 0, None
     if seq:
         say(f"continuing after {seq} existing frames")
     if a.park:
@@ -533,9 +576,17 @@ def main():
                     # the job's signal comes first, and the frame is asked for at once: the head is there only
                     # for the stand, so nothing else is asked of the Duet in between (the status, asked once a
                     # second, waits for the next poll: a request that is dropped costs five seconds)
-                    arrived, last_at = park_signal(d.model("global", "d99vn"), last_at)
+                    globals_ = d.model("global", "d99vn")
+                    arrived, last_at = park_signal(globals_, last_at)
                     if arrived > 0:  # the job has said so, after its M400: never the carriage's position alone
                         shot = park_shot(cam, led, d, t_poll, last_at)
+                else:
+                    globals_ = d.model("global", "d99vn")
+                # a pick-up the job asks about: it stands at the tool's park until it is answered, so it is
+                # answered here and now, before anything else that could fail is asked of the Duet
+                asked, last_ask, want = toolcheck.ask_signal(globals_, last_ask)
+                if asked > 0:
+                    pickup_check(cam, d, keeper, tool_cfg, base, want, last_ask, a.out, say)
                 if shot is None and (not a.park or status is None or t_poll - status_at >= 1.0):
                     status, status_at = d.model("state.status", ""), t_poll
                 if not a.park:

@@ -1,0 +1,17 @@
+{
+ "about": "The pick-up check (toolcheck.py): where each tool's head stands after its pick-up, the window the corner camera judges there, and how close a match must be. Windows are full-sensor pixels of camera 1. The references are in tool_check/dock<n>/: head_empty.png and head_with_tool.png, crops of the window from frames taken with the machine put there.",
+ "enabled": false,
+ "enabled_note": "Off until a frame from an Edwin job at T2's park, with the tool and without, has been judged right against these references (the rehearsal). While it is off no pick-up is checked and agent.py says NOT CHECKED before every print. Set to true to turn the check on.",
+ "reference_dir": "tool_check",
+ "view": {"crop_xpos_cam1": 0, "crop_ypos_cam1": 0, "crop_width_cam1": 3264, "crop_height_cam1": 2464},
+ "downscale": 2,
+ "match_tolerance": 5.0,
+ "tools": {
+  "2": {
+   "park": [212.5, 150.0],
+   "window": [2000, 1120, 700, 680],
+   "tolerance": 5.0,
+   "source": "SymbolicTM assets/tool_check/dock2 and its handler_params tool_check.per_tool.2, taken 2026-11-07 with the flood lamp on and the bed at SafeZ. Not yet confirmed with a frame from an Edwin print: take one of each state at the park before trusting it."
+  }
+ }
+}

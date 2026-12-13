@@ -82,7 +82,7 @@ class JetsonCam:
             raise TimeoutError(f"no reply to {payload.get('cmd')}")
         return json.loads(self.cmd.recv_string())
 
-    def grab(self, led=None, off_after=True, on_ack=None):
+    def grab(self, led=None, off_after=True, on_ack=None, downscale=None):
         """Return (frame_name, image) from this camera; image is an HxWxC uint8 array.
 
         The server answers the capture request only once it has read the
@@ -97,6 +97,10 @@ class JetsonCam:
         and the ring is switched off again after the frame (off_after), so
         it is lit for about two seconds per shot.
 
+        With ``downscale`` (an integer above 1) the server shrinks the frame
+        by that factor before sending it (cam_server.do_capture, INTER_AREA):
+        a frame of the whole sensor is 24 MB raw, a half-size one 6 MB.
+
         The server sends either [name, png] or [name, meta, raw] where meta
         gives dtype and shape of the raw pixel buffer.
         """
@@ -105,6 +109,8 @@ class JetsonCam:
         capture = {"cmd": "capture", "cam": self.cam, "id": req_id}
         if led:
             capture["led"] = led
+        if downscale and int(downscale) > 1:
+            capture["downscale"] = int(downscale)
         ack = self._send(capture)
         if not ack.get("ok"):
             raise RuntimeError(f"capture failed: {ack}")
@@ -158,7 +164,7 @@ class JetsonCam:
         time.sleep(3.0)  # cameras reopen after the ack
         return ack
 
-    def set_view(self, params, led=None, wait_s=VIEW_WAIT_S, retry_s=VIEW_RETRY_S, say=None):
+    def set_view(self, params, led=None, wait_s=VIEW_WAIT_S, retry_s=VIEW_RETRY_S, say=None, downscale=1):
         """update(params), and proof that it is in force: a frame of the size the parameters ask for.
 
         Returns {"frame": (name, image), "size": (width, height), "tries"}.
@@ -169,7 +175,9 @@ class JetsonCam:
         died on the update and is starting again; then WrongView is raised.
         ``say`` is told of each try that failed.
         """
-        want = view_size(params, self.cam)
+        ds = max(int(downscale or 1), 1)
+        w, h = view_size(params, self.cam)
+        want = (w // ds, h // ds)    # a frame the server shrank (grab's downscale) is that much smaller
         deadline = time.time() + wait_s
         tries = 0
         while True:
@@ -179,7 +187,7 @@ class JetsonCam:
                 self.update(params)
                 for _ in range(2):
                     try:
-                        name, img = self.grab(led=led)
+                        name, img = self.grab(led=led, downscale=ds) if ds > 1 else self.grab(led=led)
                     except Exception as e:
                         why = f"no frame after the update ({type(e).__name__}: {str(e)[:120]})"
                         continue

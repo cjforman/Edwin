@@ -768,6 +768,102 @@ def frame_park_count(text):
     return n
 
 
+# The pick-up check (2026-12-12). The Duet's tpre<n>.g unlocks the coupler,
+# drives into the dock, locks and drives out, and nothing tests the result:
+# RepRapFirmware then reports the tool as selected whether or not it came
+# away. recorder_v3p that day "printed" four layers in twenty minutes with T2
+# still in its dock and nothing said so. So after every pick-up the job
+# stands where the macro ends (the tool's park in front of its dock), adds
+# one to global.toolAsk with the tool's number in global.toolWant, and waits
+# until timelapse.py has looked with the corner camera (toolcheck.py,
+# SymbolicTM's check of 2026-11-07) and answered: global.toolOk is set to the
+# count when the tool is on the head, and then global.toolSeen to the count
+# either way. An answer that is not "on the head", or no answer within
+# global.toolWait milliseconds, ends the job there: the heaters go off,
+# global.toolFault is set, and the file is aborted. Nothing moves: where the
+# tool is, is not known (in its dock, half on the head), and the firmware's
+# own idea of the tool is left as it is for the same reason. agent.py refuses
+# to start another print while global.toolFault is set.
+#
+# The check is on only while global.toolCheck is above 0: agent.py sets it
+# when it starts a print with timelapse.py running, and back to 0 after it.
+# A print started from the Duet's own page, with nobody to answer, runs as
+# it did before. The first check of a file makes the globals if the Duet
+# has none.
+TOOL_CHECK_GLOBAL = "toolCheck"     # above 0: the job waits for the answer (set by agent.py around a print)
+TOOL_ASK_GLOBAL = "toolAsk"         # the job: one more pick-up to look at
+TOOL_WANT_GLOBAL = "toolWant"       # the job: which tool should be on the head
+TOOL_SEEN_GLOBAL = "toolSeen"       # timelapse.py: this pick-up has been looked at
+TOOL_OK_GLOBAL = "toolOk"           # timelapse.py: ...and the tool is on the head
+TOOL_WAIT_GLOBAL = "toolWait"       # ms the job waits for the answer
+TOOL_FAULT_GLOBAL = "toolFault"     # the job: a pick-up was not confirmed; cleared by hand (agent.py HOST tool-ok)
+TOOL_WAIT_MS = 180000               # a camera server that restarts (31 s) and a view that is sent twice fit in it
+TOOL_WAIT_STEP_MS = 100
+_PICKUP = re.compile(r"T(\d+)$")
+
+
+def pickup_check_ask_line():
+    """The line a check signals with: it is how a pick-up that is checked is told from one that is not."""
+    return f"set global.{TOOL_ASK_GLOBAL} = global.{TOOL_ASK_GLOBAL} + 1"
+
+
+def pickup_check_code(tool, first=False):
+    """The lines that follow the pick-up of ``tool``: ask, wait for the answer, stop the job without it.
+
+    ``first``: make the globals if the Duet has none. The heaters are turned
+    off with M568 and M140, not G10: check() reads a file line by line and
+    would take a G10 here for the print's own temperature.
+    """
+    g = {n: f"global.{n}" for n in (TOOL_CHECK_GLOBAL, TOOL_ASK_GLOBAL, TOOL_WANT_GLOBAL, TOOL_SEEN_GLOBAL,
+                                    TOOL_OK_GLOBAL, TOOL_WAIT_GLOBAL, TOOL_FAULT_GLOBAL)}
+    lines = [f"; toolcheck: T{tool} should now be on the head, which stands where tpre{tool}.g ends: "
+             "timelapse.py looks with the corner camera",
+             "M400"]
+    if first:
+        lines.append("; toolcheck: the globals the job and timelapse.py signal with, made here if the Duet has none")
+        for name, value in ((TOOL_CHECK_GLOBAL, 0), (TOOL_ASK_GLOBAL, 0), (TOOL_WANT_GLOBAL, -1),
+                            (TOOL_SEEN_GLOBAL, 0), (TOOL_OK_GLOBAL, 0), (TOOL_WAIT_GLOBAL, TOOL_WAIT_MS),
+                            (TOOL_FAULT_GLOBAL, 0)):
+            lines += [f"if !exists(global.{name})", f"  global {name} = {value:g}"]
+    return lines + [
+        f"if {g[TOOL_CHECK_GLOBAL]} > 0",
+        f"  set {g[TOOL_WANT_GLOBAL]} = {tool}",
+        f"  {pickup_check_ask_line()}",
+        f"  while {g[TOOL_SEEN_GLOBAL]} < {g[TOOL_ASK_GLOBAL]} && iterations * {TOOL_WAIT_STEP_MS} < {g[TOOL_WAIT_GLOBAL]}",
+        f"    G4 P{TOOL_WAIT_STEP_MS}",
+        f"  if {g[TOOL_OK_GLOBAL]} < {g[TOOL_ASK_GLOBAL]}",
+        f"    M568 P{tool} S0 R0 A0",
+        "    M140 S0",
+        f"    set {g[TOOL_FAULT_GLOBAL]} = 1",
+        f'    abort "Edwin: T{tool} was not seen on the head after its pick-up. Job stopped, heaters off, nothing '
+        f'moved. Look at the machine before anything else is sent"',
+    ]
+
+
+def pickup_count(text):
+    """How many pick-ups the G-code holds: its ``T<n>`` lines, n 0 or more."""
+    return sum(bool(_PICKUP.match(ln.split(";", 1)[0].strip())) for ln in text.splitlines())
+
+
+def pickup_check_count(text):
+    """How many of the G-code's pick-ups are followed by the check (it survives M28: no comment is needed)."""
+    return sum(ln.split(";", 1)[0].strip() == pickup_check_ask_line() for ln in text.splitlines())
+
+
+def pickup_checks(text):
+    """Return the G-code with the check after every pick-up; a file that has any comes back unchanged."""
+    if pickup_check_count(text):
+        return text
+    out, first = [], True
+    for line in text.splitlines():
+        out.append(line)
+        m = _PICKUP.match(line.split(";", 1)[0].strip())
+        if m:
+            out += pickup_check_code(int(m.group(1)), first)
+            first = False
+    return "\n".join(out) + "\n" if not first else text
+
+
 def frame_parks(text, dwell_ms=FRAME_DWELL_MS, brush=None):
     """Return the G-code with the head parked out of the picture for the timelapse at every layer change.
 
@@ -1018,6 +1114,10 @@ def check(text, tool):
     if waits and waits != parks:
         problems.append(f"{waits} of the {parks} timelapse parks wait for the picture and the others do not: "
                         "slice the model again")
+    checks = pickup_check_count(text)
+    if checks and checks != pickup_count(text):
+        problems.append(f"{checks} of the {pickup_count(text)} pick-ups are checked and the others are not: "
+                        "slice the model again")
     nozzle = FRAME_BACK_PARK_NOZZLE if park_at == FRAME_BACK_PARK else FRAME_PARK_NOZZLE
     over = bool(parks and extruding_moves
                 and lo[0] - near <= nozzle[0] <= hi[0] + near
@@ -1032,6 +1132,8 @@ def check(text, tool):
         "frame_parks": parks,
         "frame_park_at": park_at,
         "frame_park_waits": frame_wait_count(text),   # the parks that stand until timelapse.py has the picture
+        "pickups": pickup_count(text),                # T<n> lines, n 0 or more
+        "pickup_checks": pickup_check_count(text),    # ...of which the job waits to be told the tool is on the head
         "frame_park_over_print": over,   # the print area reaches the spot where the nozzle stands at the park
     }
     if not_first is not None:            # a priming wall: the layers that do not start on it, of how many
