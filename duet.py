@@ -202,8 +202,8 @@ class Duet:
 
     # ---- queries (all small, all idempotent) ------------------------------
 
-    def model(self, key, flags="d99fn"):
-        r = self._request("/rr_model", {"key": key, "flags": flags})
+    def model(self, key, flags="d99fn", retries=None):
+        r = self._request("/rr_model", {"key": key, "flags": flags}, retries=retries)
         if not isinstance(r, dict) or "result" not in r:
             raise DuetError(f"rr_model {key}: unexpected reply {str(r)[:200]!r}")
         return r["result"]
@@ -304,6 +304,21 @@ class Duet:
         self._request(self._gcode_path(code), idempotent=False)
         time.sleep(wait_reply)
         return self._request("/rr_reply")
+
+    def set_existing_global(self, name, value, retries=None):
+        """``set global.NAME = VALUE`` and nothing more: no reply is read, and a lost request is sent again.
+
+        For a caller the printer is waiting on (timelapse.py telling the job
+        it has the picture). Setting a global to a number twice does no harm,
+        so unlike gcode() the request is repeated after a timeout. The global
+        must exist: the Duet answers a missing one with an error that nobody
+        reads here.
+        """
+        if not name.isidentifier() or isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise DuetError(f"not setting global {name!r} = {value!r}: a plain name and a number are needed")
+        code = f"set global.{name} = {value:g}"
+        self.log(f"-> {code}")
+        self._request(self._gcode_path(code), retries=retries)
 
     def set_global(self, name, value):
         """Create or change a numeric global variable on the Duet and return what the Duet then holds.
@@ -530,11 +545,31 @@ class Duet:
             return None
 
     def park_guarded(self, tool):
-        """True if sys/tfree<tool>.g only moves to SafeZ when the bed is closer than it (PARK_GUARD)."""
-        text = self.download(f"0:/sys/tfree{tool}.g")
-        if isinstance(text, bytes):
-            text = text.decode("utf-8", "replace")
-        return PARK_GUARD in text
+        """True if dropping off tool ``tool`` never moves the bed towards the nozzle.
+
+        sys/tfree<tool>.g must move to SafeZ only when the bed is closer than
+        it (PARK_GUARD), and so must every home macro it runs with G28: on
+        2026-12-06 tfree2.g was guarded and homed Y (``G28 Y``, added
+        2026-11-07), and homey.g took the bed to SafeZ with no guard, so a
+        part taller than SafeZ less the tool's reach would have been raised
+        into the nozzle at the end of its print.
+        """
+        def read(name):
+            text = self.download(f"0:/sys/{name}")
+            return text.decode("utf-8", "replace") if isinstance(text, bytes) else text
+
+        text = read(f"tfree{tool}.g")
+        if PARK_GUARD not in text:
+            return False
+        for line in text.splitlines():
+            words = line.split(";", 1)[0].split()
+            if words[:1] == ["G28"]:
+                for axis in [w[0].lower() for w in words[1:]] or ["all"]:
+                    home = read(f"home{axis}.g")
+                    moves_bed = any("global.SafeZ" in ln.split(";", 1)[0] for ln in home.splitlines())
+                    if moves_bed and PARK_GUARD not in home:
+                        return False
+        return True
 
     def start(self, name):
         st = self.status()

@@ -13,6 +13,19 @@ socket, so don't run this while a SymbolicTM session is also connected.
 A client killed without close() counts as connected until the Jetson
 notices the dead TCP peer (about twenty minutes on 2026-10-29), and every
 other frame goes to it meanwhile; grab() then times out, so retry once.
+
+The reply to an update proves nothing about the view. The server answers
+"ok" BEFORE it reopens the cameras, and it runs under systemd with
+Restart=always and its own imagingParams.json (SymbolicTM's settings:
+camera 1 is 1500 x 500). When the reopening fails (Argus), the server
+dies, comes back about 30 s later with its own settings, ZeroMQ connects
+again without a word, and every frame after that is SymbolicTM's crop.
+That is how spool_holder's whole timelapse was lost on 2026-12-06: the
+bed check's restore crashed nvargus-daemon, the timelapse's update, sent
+30 s later and answered "ok", killed the server, and all 433 frames are
+1500 x 500. The only proof of a view is a frame of its size, so
+set_view() takes one, and every caller that needs a view checks the size
+of what it gets (view_size, frame_size).
 """
 import json
 import time
@@ -24,6 +37,24 @@ import zmq
 JETSON_IP = "192.168.56.102"
 CMD_PORT = 5556
 IMG_PORT = 5555
+# s: how long set_view keeps trying. A server that died on the update is ready again some 30 s later
+# (47 s after a boot), and the view then has to be sent once more.
+VIEW_WAIT_S = 120.0
+VIEW_RETRY_S = 5.0  # s between tries
+
+
+class WrongView(RuntimeError):
+    """The camera does not give the view that was asked for."""
+
+
+def view_size(params, cam=1):
+    """(width, height) of the frames camera ``cam`` gives with these camserver parameters: its crop."""
+    return int(params[f"crop_width_cam{cam}"]), int(params[f"crop_height_cam{cam}"])
+
+
+def frame_size(img):
+    """(width, height) of a frame from grab()."""
+    return int(img.shape[1]), int(img.shape[0])
 
 
 class JetsonCam:
@@ -117,13 +148,56 @@ class JetsonCam:
         """Replace ALL camserver parameters (it reopens both cameras).
 
         Only for changing camera 1's crop, starting from SymbolicTM's own
-        settings (imagingParams_symbolictm.json); restore() puts those back.
+        settings (imagingParams_symbolictm.json); sending those again puts
+        them back. The "ok" comes before the cameras are reopened and says
+        nothing about the result: use set_view() when the view matters.
         """
         ack = self._send({"cmd": "update", "params": params, "id": int(time.time() * 1000)}, 15000)
         if not ack.get("ok"):
             raise RuntimeError(f"update refused: {ack}")
         time.sleep(3.0)  # cameras reopen after the ack
         return ack
+
+    def set_view(self, params, led=None, wait_s=VIEW_WAIT_S, retry_s=VIEW_RETRY_S, say=None):
+        """update(params), and proof that it is in force: a frame of the size the parameters ask for.
+
+        Returns {"frame": (name, image), "size": (width, height), "tries"}.
+        The frame is asked for twice before the update is sent again (a dead
+        puller elsewhere takes every other frame). When no frame comes, or
+        it has another size, the update is sent again every ``retry_s``
+        seconds until ``wait_s`` have gone by, which covers a server that
+        died on the update and is starting again; then WrongView is raised.
+        ``say`` is told of each try that failed.
+        """
+        want = view_size(params, self.cam)
+        deadline = time.time() + wait_s
+        tries = 0
+        while True:
+            tries += 1
+            why = None
+            try:
+                self.update(params)
+                for _ in range(2):
+                    try:
+                        name, img = self.grab(led=led)
+                    except Exception as e:
+                        why = f"no frame after the update ({type(e).__name__}: {str(e)[:120]})"
+                        continue
+                    got = frame_size(img)
+                    if got == want:
+                        return {"frame": (name, img), "size": got, "tries": tries}
+                    why = (f"the update was answered but the frame is {got[0]}x{got[1]}, "
+                           f"not {want[0]}x{want[1]}")
+                    break
+            except Exception as e:
+                why = f"the update was not answered ({type(e).__name__}: {str(e)[:120]})"
+            if time.time() + retry_s >= deadline:
+                raise WrongView(f"camera {self.cam} does not give the {want[0]}x{want[1]} view after {tries} "
+                                f"tries in {wait_s:g} s: {why}")
+            if say:
+                say(f"camera {self.cam} view not in force at try {tries}: {why}; "
+                    f"sending it again in {retry_s:g} s")
+            time.sleep(retry_s)
 
     def close(self):
         self.cmd.close(0)

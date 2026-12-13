@@ -96,12 +96,19 @@ whichever the command wants); a path works too.
    says the head has reached the park (`global.frameAt`), and each line
    of `timelapse/frames.jsonl` says whether the head was still held
    there when the picture was taken (`parked_at_ack`); after a print,
-   report how many frames say `false` or `null`. The movie,
+   report how many frames say `false` or `null`. The head waits at each
+   park until `timelapse.py` has the picture (at most 10 s), so `false`
+   should now be rare: say so if there are any. The movie,
    `timelapse/timelapse.mp4`, is H.264 that phones and WhatsApp play, and
    leaves out the frames that say `false`; if the log says the movie is
    MPEG-4 (no ffmpeg found), say so, because WhatsApp will not play it.
    `python timelapse.py remake <job>/timelapse` makes it again. With `--timelapse` the
-   print is not started if the timelapse does not run. Edwin does not
+   print is not started if the timelapse does not run, or until a frame
+   has shown that the camera gives the print view (the agent log says
+   "the print view is in force"; look at `timelapse/view_check.jpg`, which
+   must show the bed). If `timelapse.log` says `WRONG VIEW` during a
+   print, say so at once: that frame is not of the bed, and the log says
+   whether the view was set again. Edwin does not
    use the ring light: the room or flood light must be on for the
    pictures. Edwin homes the printer if it is not (refused with a tool
    on the carriage: say so and stop), pictures the bed and stops if it

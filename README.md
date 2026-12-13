@@ -197,6 +197,24 @@ estimate; `frame-dwell MS` lowers it, at the price of records that say
 `false`. A file whose parks do not signal
 (sliced before 2026-12-06) is refused: slice the model again.
 
+**The head waits for the picture** (since the afternoon of 2026-12-06;
+the paragraph above is how the stand was timed until then, and what a
+park falls back to). After its signal the job loops in 50 ms dwells until
+`timelapse.py` has set `global.frameShot` to the park's number, which it
+does the moment the Jetson answers that it has the picture, or until
+`global.frameWait` ms have gone by (10 s; `print` sets it). So a request
+to the Duet or the Jetson that times out and is sent again costs that
+layer a few seconds at the park and no longer costs the frame. A park
+that got no answer adds one to `global.frameMiss`; after three in a row
+(the timelapse has stopped) the head stops waiting and stands for
+`global.frameDwell` (800 ms) as before, and waits again once a park is
+answered inside that stand. `timelapse.py --park` gives a request to the
+Duet 2 s, not 5, before it is sent again, and each frame's record has
+`told_s`: from the poll that saw the signal to the job having been told,
+which is about how long the head stood. A file sliced this morning has
+parks that signal and do not wait: it is still printed, with a note in
+the log, and a late picture of it can show the head.
+
 **The movie.** `<job>/timelapse/timelapse.mp4` is made with ffmpeg as
 H.264 (main profile, yuv420p in the video colour range), 1280 wide, with
 a silent sound track and the index at the front of the file: the form
@@ -218,11 +236,32 @@ python timelapse.py remake <job>/timelapse [--fps 12] [--movie other_name.mp4]
 player and cannot be replaced.
 
 With `--timelapse`, the timelapse is started
-before the print and the print is not started if it stops at once.
+before the print and the print is not started if it stops at once, or
+until a frame has shown that the camera gives the print view.
 `--view FILE` names camera settings other than `cam1_print_view.json`
 (the flood-light view). `--port none` forces the Wi-Fi path;
 `--port COM6` names the cable. `--timelapse` with no argument records into
 `<job>/timelapse/`.
+
+**The print view is proved with a frame.** The camera server answers
+"ok" to new settings before it reopens the cameras, and it runs under
+systemd with `Restart=always` and its own `imagingParams.json`
+(SymbolicTM's: camera 1 is 1500 x 500). On 2026-12-06 the bed check's
+restore crashed `nvargus-daemon` on the Jetson; `timelapse.py`'s update
+30 s later was answered "ok" and then killed the server, which came back
+with its own settings, and all 433 frames of spool_holder's six-hour
+print are that crop, the wall above the bed (the Jetson's journal has
+it: `journalctl -u camserver`). Since then `jetson_cam.set_view` sends
+the settings and waits for a frame of their size, sending them again
+meanwhile (a server that died is back in about 30 s), and
+`bed.snapshot` and `timelapse.py` use it. `timelapse.py` saves that
+frame as `<job>/timelapse/view_check.jpg` and then writes
+`view_ready.json`, which `agent.py` waits for (150 s at most) before
+`M32`; if the view cannot be had `timelapse.py` records nothing and
+exits 3, and the print is not started. During the print every frame's
+size is checked (`"size"` in `frames.jsonl`): one of another size is
+logged at once as `WRONG VIEW`, marked `"wrong_view": true`, left out of
+the movie, and the view is set and checked again for the next frame.
 
 **Changing Edwin.** Edit here, run `python -m pytest tests -q` (106 tests,
 about 50 s; the OpenSCAD, PrusaSlicer and Blender ones skip where those
@@ -584,6 +623,62 @@ estimate (1:46, 13.3 g) in its own folder.
   ffmpeg (above), and `timelapse_whatsapp.mp4` in that job's timelapse
   folder is the remake (136 frames, 4.3 MB). Not yet seen: that movie
   played in WhatsApp.
+
+* 2026-12-06, evening: the head waits at the park for the picture (the
+  owner's decision). Built, and tried dry on the Duet three times with a
+  job that moves and heats nothing (`assets/handshake_20261206/`, with
+  the figures in `results.txt`). With nobody answering, the head waited
+  the whole of a 2 s limit at three parks (2.05 to 2.20 s) and from the
+  fourth stood for the plain 800 ms. With `timelapse.py` answering it
+  stood 0.39 to 0.68 s at eleven parks, all twelve frames recorded
+  `parked_at_ack: true`. With an answer held back 4 s, as the late
+  pictures were this morning, it stood 4.35 to 4.46 s and was still held
+  when the answer came, four times of four. Not yet seen: a print with
+  it, and a request really lost on the Wi-Fi.
+
+* 2026-12-06, evening: the bed's clearance at a tool change. The macros
+  take the bed to machine Z 65 (`global.SafeZ`), a height above the
+  plate; the owner wants a clearance above the part. Read from the Duet
+  today (`3DParts/duet_sys/live_20261206/`): `tfree2.g` is guarded, but
+  since 2026-11-07 it homes Y with `G28 Y`, and `homey.g` takes the bed
+  to SafeZ with no guard. A T2 print taller than about 59 mm would be
+  raised into the nozzle at its end, the fault of 2026-10-30 again, and
+  `park_check` passed such a part because it read only `tfree2.g`. It
+  now follows the drop-off into the home macro and refuses a part taller
+  than 60 mm on T2 until the Duet's macros are changed. Drafts, nothing
+  uploaded: `3DParts/duet_sys/clearance_20261206/` and the diff in
+  `assets/bed_clearance_20261206/`. `tfree1.g` and `tfree2.g` lower the
+  bed from where it is by `global.toolClear` (10 mm) plus what the next
+  tool reaches lower; `tpre1.g` and `tpre2.g` leave it there after a
+  drop-off; `homex.g`, `homey.g` and `homec.g` get the guard. Not tried
+  on the printer.
+
+* 2026-12-12: the guarded `homey.g` is on the Duet (the owner: "fix the
+  bug that knocks the objects off and crushes them at the end of a
+  print"). It is the draft of 2026-12-06: the move to SafeZ only when
+  the bed is closer than that. Written beside the old file, read back
+  the same, then moved onto `0:/sys/homey.g`; the old file is on the
+  card as `0:/sys/homey_before_20261212.g` and in
+  `3DParts/duet_sys/live_20261206/`. `park_check` now passes a tall part
+  on T2 again. Tried with motion the same day, cold, no tool on, the
+  owner's yes ("Run the check"): `G28 Y` just after switch-on lowered the
+  bed to 65 and homed Y; then `G90`, `G53 G1 H2 Z100 F1200`, and a second
+  `G28 Y` homed Y with the bed read at 100 nine times through the home
+  and at the end (the old file would have raised it to 65). The bed was
+  left at 100, Z unhomed. Script and output:
+  `assets/bed_clearance_20261206/check_homey.py`,
+  `check_homey_20261212.txt`. Not tried: the end of a real print of a
+  tall part on T2. Later the same day, on the owner's "Yes, guard
+  both", `homex.g` and `homec.g` got the same guard the same way
+  (`put_macro.py`; old files on the card as `homex_before_20261212.g`
+  and `homec_before_20261212.g`); read back the same. Tried with motion
+  on the owner's second "Run the check", the printer by then homed with
+  the bed at 65 and no tool on: `G90`, `G53 G1 Z100 F1200`, then `G28 X`
+  (which runs `homey.g` first) and `G28 C`, the bed read at 100 through
+  both homes (18 and 32 reads), then `G53 G1 Z65 F1200` to put it back
+  (`check_homex_homec.py`, `check_homex_homec_20261212.txt`). Not
+  changed on the Duet: `homez.g`, `homeall.g`, and the
+  clearance drafts.
 
 Offline: `python -m pytest tests` (106 tests, about 50 s) covers resets,
 expired sessions, Wi-Fi uploads with dropped connections, USB, the watch

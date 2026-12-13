@@ -23,7 +23,7 @@ import re
 
 import prusa
 import toolchanger
-from toolchanger import _filament, _filament_by_height, _on_wall, _words
+from toolchanger import _filament, _filament_by_height, _on_wall, _same_filament_by_height, _words
 
 TOWER_MARK = "; edwin_prime_tower ="        # in a sliced file: a tool's tower, its ends and width, bed coordinates
 TOOLCHANGE_MARK = prusa.TOOLCHANGE_MARK     # the slicer's first line of every tool change
@@ -446,7 +446,7 @@ def _verify(text, new, r_len):
         raise ValueError("re-ordering left the file wrong: " + "; ".join(after_[2][:3]))
     if after_[3] > max(before[3], r_len) + 1e-6:
         raise ValueError(f"re-ordering left a retract or prime of {after_[3]:.3f} mm, more than the slicer's")
-    if _filament_by_height(text) != _filament_by_height(new):
+    if not _same_filament_by_height(_filament_by_height(text), _filament_by_height(new)):
         raise ValueError("re-ordering changed the height at which some filament is laid down")
     if _tool_lines(text) != _tool_lines(new):
         raise ValueError("re-ordering changed the tool changes")
@@ -764,7 +764,7 @@ def rehearsal(tools, temps, changes=3, z=20.0, bed=None):
                 f"F{toolchanger.FRAME_FEED} ; timelapse: park at the back left, out of the picture",
                 "M400 ; timelapse: wait until it is there"]
         out += toolchanger.frame_signal_code(first=i == 0)
-        out.append(f"{toolchanger.frame_dwell_code()} ; timelapse: stand still for the frame")
+        out += toolchanger.frame_wait_code()
         out += toolchanger.frame_left_code()
     out += prusa.multi_toolchanger_gcode(tools, bed or 0)["end_gcode"].replace("\\n", "\n").splitlines()
     return "\n".join(out) + "\n"

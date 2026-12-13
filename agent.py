@@ -587,14 +587,30 @@ def watch(d, poll=3.0, until_started=30.0, report_every=60.0, sleep=time.sleep):
         sleep(poll)
 
 
+VIEW_READY = "view_ready.json"  # timelapse.VIEW_READY: written in the timelapse folder once a frame shows the view
+# s: how long a print waits for that file. timelapse.py gives up by itself after timelapse.VIEW_WAIT (120 s),
+# long enough for a camera server that died on the new settings to come back and take them.
+VIEW_READY_WAIT = 150.0
+
+
 def start_timelapse(host, out_dir, park=False, view=None):
     """Run timelapse.py beside the print; with ``park`` it shoots each time the job says the head has arrived
     at its park (the job has frame parks, which signal through global.frameAt); ``view`` names camera settings
-    other than cam1_print_view.json (the flood-light view)."""
+    other than cam1_print_view.json (the flood-light view).
+
+    The process is marked with the file timelapse.py writes once a frame has shown the print view to be in
+    force (``view_ready``; one left by an earlier run is removed): timelapse_running waits for it."""
     cmd = ([sys.executable, os.path.join(HERE, "timelapse.py"), host, out_dir] + (["--park"] if park else [])
            + (["--view", view] if view else []))
+    ready = os.path.join(out_dir, VIEW_READY)
+    try:
+        os.remove(ready)
+    except OSError:
+        pass
     log("timelapse: " + " ".join(cmd))
-    return subprocess.Popen(cmd)
+    proc = subprocess.Popen(cmd)
+    proc.view_ready = ready
+    return proc
 
 
 def job_frame_park(job, name, tool):
@@ -611,13 +627,41 @@ def job_frame_park(job, name, tool):
 
 
 def timelapse_running(proc, wait=4.0):
-    """False when the timelapse process stops within ``wait`` seconds of its start (a bad option, no camera)."""
+    """True once the timelapse is recording the print view; False when it is not.
+
+    timelapse.py writes ``proc.view_ready`` when a frame of the view's size has come from the camera, and that
+    is waited for, for at most VIEW_READY_WAIT seconds: the camera server's "ok" to the view is no proof
+    (spool_holder, 2026-12-06: six hours of frames of SymbolicTM's crop, the wall above the bed). False when
+    the process stops first (a bad option, no camera, exit 3 when the view cannot be had) or the file does not
+    come. A process without the mark is only seen not to stop within ``wait`` seconds of its start.
+    """
+    ready = getattr(proc, "view_ready", None)
     t0 = time.time()
     while proc.poll() is None:
-        if time.time() - t0 >= wait:
+        if ready and os.path.exists(ready):
+            try:
+                with open(ready, encoding="utf-8") as f:
+                    r = json.load(f)
+                log(f"timelapse: the print view is in force, {r['size'][0]}x{r['size'][1]} frames; the frame "
+                    f"that shows it is {os.path.join(os.path.dirname(ready), r['frame'])}")
+            except (OSError, ValueError, KeyError, IndexError, TypeError):
+                log(f"timelapse: the print view is in force ({ready})")
             return True
+        if time.time() - t0 >= (VIEW_READY_WAIT if ready else wait):
+            return not ready
         time.sleep(0.2)
     return False
+
+
+def timelapse_not_running(proc):
+    """Why timelapse_running said no, in the log's words."""
+    code = proc.poll()
+    if code is None:
+        return (f"the timelapse has not shown the print view within {VIEW_READY_WAIT:g} s and is still trying "
+                f"(it stops by itself; see timelapse.log in its folder)")
+    return (f"the timelapse stopped as soon as it started (exit {code}"
+            + (": the camera does not give the print view, see timelapse.log in its folder" if code == 3 else "")
+            + ")")
 
 
 def finish_timelapse(proc, timeout=300):
@@ -708,8 +752,8 @@ def park_check(d, tool, max_z):
     if tall and not guarded:
         raise SystemExit(
             f"the part is {max_z:.1f} mm tall and the Duet parks the tool by moving the bed to "
-            f"SafeZ {safe_z if safe_z is not None else '?'} mm: sys/tfree{tool}.g would raise the part "
-            f"into the nozzle (it {'has no' if guarded is False else 'could not be checked for the'} "
+            f"SafeZ {safe_z if safe_z is not None else '?'} mm: sys/tfree{tool}.g, or a home macro it runs "
+            f"with G28, would raise the part into the nozzle (it {'has no' if guarded is False else 'could not be checked for the'} "
             f"guard '{duet.PARK_GUARD}'). Upload the guarded macros from 3DParts/duet_sys first.")
     return r
 
@@ -799,16 +843,27 @@ def print_job(d, path, tool, port, verify, start, timelapse_dir=None, poll=3.0, 
         raise SystemExit("preflight before start:\n  " + "\n  ".join(problems))
     if summary["frame_parks"]:
         set_frame_dwell(d, toolchanger.FRAME_DWELL_MS if frame_dwell is None else frame_dwell)
-        for counter in (toolchanger.FRAME_AT_GLOBAL, toolchanger.FRAME_LEFT_GLOBAL):   # the parks count up from 0
+        for counter in (toolchanger.FRAME_AT_GLOBAL, toolchanger.FRAME_LEFT_GLOBAL,    # the parks count up from 0,
+                        toolchanger.FRAME_SHOT_GLOBAL, toolchanger.FRAME_MISS_GLOBAL):  # and none is unanswered yet
             d.set_global(counter, 0)
-        log(f"timelapse park counters: global.{toolchanger.FRAME_AT_GLOBAL} and "
-            f"global.{toolchanger.FRAME_LEFT_GLOBAL} = 0 on the Duet")
+        d.set_global(toolchanger.FRAME_WAIT_GLOBAL, toolchanger.FRAME_WAIT_MS)
+        log(f"timelapse park counters: global.{toolchanger.FRAME_AT_GLOBAL}, global.{toolchanger.FRAME_LEFT_GLOBAL}, "
+            f"global.{toolchanger.FRAME_SHOT_GLOBAL} and global.{toolchanger.FRAME_MISS_GLOBAL} = 0 on the Duet; "
+            f"global.{toolchanger.FRAME_WAIT_GLOBAL} = {toolchanger.FRAME_WAIT_MS} ms")
+        if summary.get("frame_park_waits"):
+            log(f"the head waits at each of the {summary['frame_parks']} parks until timelapse.py has the picture "
+                f"(at most {toolchanger.FRAME_WAIT_MS / 1000:g} s)")
+        else:
+            log(f"NOTE: this file's {summary['frame_parks']} parks stand for a fixed time and do not wait for the "
+                "picture (sliced before the afternoon of 2026-12-06): a picture that comes late can show the head. "
+                "Slice the model again for parks that wait")
     # the timelapse first: a print is not started when its timelapse does not run (objwall_tube, 2026-12-06,
-    # printed unrecorded because timelapse.py had stopped on a bad option)
+    # printed unrecorded because timelapse.py had stopped on a bad option) or its frames are not the print view
+    # (spool_holder, the same evening: the camera server had restarted with SymbolicTM's settings)
     proc = (start_timelapse(d.host, timelapse_dir, park=bool(summary["frame_parks"]), view=view)
             if timelapse_dir else None)
-    if proc is not None and not timelapse_running(proc):
-        raise SystemExit(f"the timelapse stopped as soon as it started (exit {proc.returncode}): not starting the "
+    if proc is not None and not timelapse_running(proc):  # stopped, or the camera does not give the print view
+        raise SystemExit(f"{timelapse_not_running(proc)}: not starting the "
                          f"print; the file is on the printer as {up['remote']}")
     reply = d.start(name)
     log(f"started {name}: {str(reply).strip()[:120]!r}")
@@ -932,6 +987,8 @@ def main(argv=None):
             proc = (start_timelapse(a.host, timelapse_dir(a.timelapse, job),
                                     park=bool(job_frame_park(job, a.target, a.tool)), view=a.view)
                     if a.timelapse else None)
+            if proc is not None and not timelapse_running(proc):  # the print is running already: said, not stopped
+                log(f"WARNING: {timelapse_not_running(proc)}: this print is NOT being recorded")
             try:
                 final = watch(d, poll=a.poll)
             finally:

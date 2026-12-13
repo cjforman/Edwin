@@ -89,13 +89,14 @@ def test_next_seq_continues_after_existing_frames(tmp_path):
 AWAY, PARK = (95.9, 77.7), (-10.0, 150.0)   # machine X and Y: at the print, at the back-left park
 
 
-def _run_park_mode(tmp_path, monkeypatch, script, slow_at=None):
+def _run_park_mode(tmp_path, monkeypatch, script, slow_at=None, deaf=False):
     """timelapse.main() with --park against a scripted Duet and camera.
 
     One row of ``script`` per poll: (status, global.frameAt, global.frameLeft, the carriage's machine X and Y);
     a count of None is a Duet without that global. ``slow_at``: the capture asked for at that poll takes a
-    poll's time before the Jetson answers. Returns (the polls at which a picture was asked for, the object-model
-    keys asked for at each poll, the frame records, the log).
+    poll's time before the Jetson answers. ``deaf``: the Duet cannot be told that the picture exists. Returns
+    (the polls at which a picture was asked for, what was asked of the Duet at each poll: the object-model keys
+    and "frameShot = N" where the job was told, the frame records, the log).
     """
     import json
 
@@ -107,8 +108,8 @@ def _run_park_mode(tmp_path, monkeypatch, script, slow_at=None):
         return script[min(tick[0], len(script) - 1)]
 
     class FakeDuet:
-        def __init__(self, host):
-            pass
+        def __init__(self, host, timeout=5.0):
+            asked.append((tick[0], f"timeout {timeout:g}"))
 
         def connect(self):
             pass
@@ -116,7 +117,12 @@ def _run_park_mode(tmp_path, monkeypatch, script, slow_at=None):
         def disconnect(self):
             pass
 
-        def model(self, key, flags=""):
+        def set_existing_global(self, name, value, retries=None):
+            if deaf:
+                raise OSError("timed out")
+            asked.append((tick[0], f"{name} = {value:g}"))
+
+        def model(self, key, flags="", retries=None):
             status, at, left, (x, y) = row()
             asked.append((tick[0], key))
             counters = {k: v for k, v in (("frameAt", at), ("frameLeft", left)) if v is not None}
@@ -131,6 +137,11 @@ def _run_park_mode(tmp_path, monkeypatch, script, slow_at=None):
         def update(self, params):
             return {"ok": True}
 
+        def set_view(self, params, led=None, wait_s=None, say=None):
+            # the print view, shown by a frame before anything is recorded (tests/test_view_guard.py); that
+            # frame is not one of the shots counted here
+            return {"frame": ("check", np.zeros((1200, 1600, 3), np.uint8)), "size": (1600, 1200), "tries": 1}
+
         def light(self, led):
             pass
 
@@ -140,7 +151,7 @@ def _run_park_mode(tmp_path, monkeypatch, script, slow_at=None):
                 if tick[0] == slow_at:
                     tick[0] += 1    # a slow capture: the job has moved on when the Jetson answers
                 on_ack()
-            return "f", np.zeros((120, 160, 3), np.uint8)
+            return "f", np.zeros((1200, 1600, 3), np.uint8)   # a frame of the print view's size
 
         def close(self):
             pass
@@ -181,6 +192,27 @@ def test_park_mode_takes_a_frame_each_time_the_job_says_the_head_has_arrived(tmp
     # the carriage's position is not what sets a frame off: it is not even read until the job has signalled
     assert sorted({t for t, key in asked if key == "move.axes"}) == [2, 6, 7, 8]
     assert not any(key == "move.currentMove" for t, key in asked)
+    # the job, which holds the head at the park for it, is told as soon as the Jetson has each park's picture
+    # (the park's own number, never a later one), and not for the final frame
+    assert [(t, key) for t, key in asked if key.startswith("frameShot")] == [
+        (2, "frameShot = 1"), (6, "frameShot = 2"), (7, "frameShot = 4")]
+    assert [r.get("told_s") for r in records] == [0.0, 1.0, 0.0, None]
+    assert log.count("the job was told at") == 3
+    # the globals are read (was the head still held?) before the job is told, never after
+    for t, n in ((2, 1), (6, 2), (7, 4)):
+        at_t = [key for tt, key in asked if tt == t]
+        assert at_t.index(f"frameShot = {n}") == max(i for i, key in enumerate(at_t) if key == "global") + 1 \
+            or at_t[at_t.index(f"frameShot = {n}") - 1] == "global"
+    # a request to the Duet is not left hanging for five seconds while the head stands at the park
+    assert asked[0] == (0, f"timeout {timelapse.PARK_TIMEOUT:g}") and timelapse.PARK_TIMEOUT <= 2
+
+
+def test_a_duet_that_cannot_be_told_is_logged_and_the_frame_is_still_kept(tmp_path, monkeypatch):
+    # the request that tells the job is lost for good: the job's own wait runs out and it prints on
+    script = [("processing", 0, 0, AWAY), ("processing", 1, 0, PARK), ("idle", 1, 1, AWAY)]
+    shots, asked, records, log = _run_park_mode(tmp_path, monkeypatch, script, deaf=True)
+    assert shots == [1, 2] and records[0]["parked_at_ack"] is True and records[0]["told_s"] is None
+    assert "the job could NOT be told (timed out): it stands until its wait runs out" in log
 
 
 def test_the_parks_coordinates_alone_never_set_a_frame_off(tmp_path, monkeypatch):

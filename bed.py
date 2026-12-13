@@ -36,10 +36,17 @@ VIEW = os.path.join(HERE, "cam1_print_view.json")
 BASE = os.path.join(HERE, "imagingParams_symbolictm.json")
 THRESHOLD = 0.03   # fraction of bed pixels that differ; see the docstring
 SIZE = (400, 300)  # comparison resolution
+VIEW_WAIT = 90.0   # s: how long snapshot waits for a frame of the view (a camera server that is restarting)
 
 
 def snapshot(out, view_path=VIEW, base_path=BASE):
-    """Grab one frame of the bed from camera 1 into `out` (jpg) and restore the camera settings."""
+    """Grab one frame of the bed from camera 1 into `out` (jpg) and restore the camera settings.
+
+    The frame is one of the view's size, or jetson_cam.WrongView is
+    raised and nothing is written: the camera server's "ok" to the view
+    does not show that it is in force (jetson_cam.set_view), and a frame of
+    SymbolicTM's own crop shows the wall above the bed, not the bed.
+    """
     import jetson_cam
     with open(base_path) as f:
         base = json.load(f)
@@ -47,17 +54,11 @@ def snapshot(out, view_path=VIEW, base_path=BASE):
         view = json.load(f)
     params, led = split_view(view)
     cam = jetson_cam.JetsonCam(cam=1, timeout_s=30)
+    img = None
     try:
-        cam.update(dict(base, **params))
-        err = None
-        for _ in range(2):  # a dead puller elsewhere steals alternate frames
-            try:
-                _, img = cam.grab(led=led)  # led is None with the standard view: no ring
-                break
-            except Exception as e:
-                err, img = e, None
-        if img is None:
-            raise err
+        # the view, and a frame that shows it (asked for twice: a dead puller elsewhere steals alternate
+        # frames); led is None with the standard view: no ring
+        _, img = cam.set_view(dict(base, **params), led=led, wait_s=VIEW_WAIT)["frame"]
     finally:
         try:
             if led:
@@ -66,6 +67,9 @@ def snapshot(out, view_path=VIEW, base_path=BASE):
             pass
         try:
             cam.update(base)
+        except Exception:
+            if img is not None:  # with no frame, the error that says why there is none is the one to raise
+                raise
         finally:
             cam.close()
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)

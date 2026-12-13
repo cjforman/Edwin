@@ -56,8 +56,19 @@ DWELL = "G4 P{exists(global.frameDwell) ? global.frameDwell : %d}" % toolchanger
 # the job's signal to timelapse.py: the head has arrived (after the M400), the stand is over
 AT = "set global.frameAt = global.frameAt + 1"
 LEFT = "set global.frameLeft = global.frameAt"
-MAKE = ["if !exists(global.frameAt)", "global frameAt = 0",     # the first park of a file makes the two counters
-        "if !exists(global.frameLeft)", "global frameLeft = 0"]
+MAKE = ["if !exists(global.frameAt)", "global frameAt = 0",     # the first park of a file makes the globals
+        "if !exists(global.frameLeft)", "global frameLeft = 0",
+        "if !exists(global.frameShot)", "global frameShot = 0",
+        "if !exists(global.frameMiss)", "global frameMiss = 0",
+        "if !exists(global.frameWait)", "global frameWait = %d" % toolchanger.FRAME_WAIT_MS,
+        "if !exists(global.frameDwell)", "global frameDwell = %d" % toolchanger.FRAME_DWELL_MS]
+# the head stands until timelapse.py says it has the picture (global.frameShot), or the wait runs out; after
+# three parks with no answer it stands for the plain dwell instead; then the park is counted answered or not
+WHILE = "while global.frameShot < global.frameAt && iterations * 50 < global.frameWait"
+COUNT = ["if global.frameShot < global.frameAt", "set global.frameMiss = global.frameMiss + 1",
+         "else", "set global.frameMiss = 0"]
+WAIT = ["if global.frameMiss < 3", WHILE, "G4 P50", "else", "G4 P{global.frameDwell}"] + COUNT
+WAIT_STOOD = ["if global.frameMiss < 3", WHILE, "G4 P50"] + COUNT    # after the slow prime: no dwell on top
 
 
 def codes(text):
@@ -68,11 +79,12 @@ def test_a_park_follows_the_z_move_of_every_layer_change():
     out = codes(toolchanger.frame_parks(SLICED))
     for z, travel, make in (("G1 Z.35 F10500", "G1 X136.231 Y36.546", MAKE), ("G1 Z.55 F10500", "G1 X150 Y45", [])):
         i = out.index(z)
-        # stage, through the brush, wait until it is there, say so, stand for the frame, say it is over, back
-        # through the brush, feed rate back, the slicer's own travel
-        want = [STAGE, PARK, "M400"] + make + [AT, DWELL, LEFT, STAGE_BACK, "G1 F10500", travel]
+        # stage, through the brush, wait until it is there, say so, stand until the picture is taken, say it is
+        # over, back through the brush, feed rate back, the slicer's own travel
+        want = [STAGE, PARK, "M400"] + make + [AT] + WAIT + [LEFT, STAGE_BACK, "G1 F10500", travel]
         assert out[i + 1:i + 1 + len(want)] == want
-    assert len(out) == len(codes(SLICED)) + 20  # nothing else added: the slicer had retracted and primes itself
+    # nothing else added: the slicer had retracted and primes itself
+    assert len(out) == len(codes(SLICED)) + 2 * (7 + len(WAIT)) + len(MAKE)
 
 
 def test_the_job_says_it_has_arrived_only_after_the_moves_are_done_and_before_it_leaves():
@@ -83,15 +95,45 @@ def test_the_job_says_it_has_arrived_only_after_the_moves_are_done_and_before_it
             before = [c for c in (b.split(";", 1)[0].strip() for b in lines[:i]) if c and c not in MAKE]
             assert before[-1] == "M400"
     assert text.count(AT) == text.count(LEFT) == toolchanger.frame_signal_count(text) == 2
-    assert text.index(AT) < text.index(DWELL) < text.index(LEFT)
+    assert text.index(AT) < text.index(WHILE) < text.index(LEFT)
     # the lines that make the counters keep their indent, the body of the "if", through a USB upload (M28)
     kept = duet.m28_lines(text)
     assert "  global frameAt = 0" in kept and "  global frameLeft = 0" in kept
     assert all(len(ln) < 200 for ln in kept)
+    # and so does the wait: the loop inside its "if", the short dwell inside the loop
+    i = kept.index("if global.frameMiss < 3")
+    assert kept[i + 1:i + 5] == ["  " + WHILE, "    G4 P50", "else", "  G4 P{global.frameDwell}"]
+    assert kept[i + 5:i + 9] == [COUNT[0], "  " + COUNT[1], COUNT[2], "  " + COUNT[3]]
+    assert max(len(ln) for ln in kept) < 100    # well inside the firmware's line length
+    assert toolchanger._words(WHILE[5:]) == {}  # no word of the loop's test is read as an axis or a feed rate
     # a file with parks that do not signal (sliced before the signal) is refused: its frames could not be timed
     old = "\n".join(ln for ln in lines if "global" not in ln.split(";", 1)[0]) + "\n"
     assert toolchanger.frame_park_count(old) == 2 and toolchanger.frame_signal_count(old) == 0
     assert any("do not tell timelapse.py" in p for p in toolchanger.check(old, 2)[0])
+
+
+def test_every_park_waits_for_the_picture_and_the_check_counts_them():
+    # teeth_collars' second print, 2026-12-06: the head stood 0.8 s and four pictures came 3 to 5 s late
+    text = toolchanger.frame_parks(SLICED)
+    assert toolchanger.frame_wait_count(text) == toolchanger.frame_park_count(text) == 2
+    problems, summary = toolchanger.check(text, 2)
+    assert problems == [] and summary["frame_park_waits"] == 2
+    # the release (timelapse.py sets frameShot) is looked for only between the signal and the leaving
+    lines = [c for c in (ln.split(";", 1)[0].strip() for ln in text.splitlines()) if c]
+    for i, ln in enumerate(lines):
+        if ln == WHILE:
+            assert lines[i - 2] == AT and lines[i + 1] == "G4 P50" and LEFT in lines[i:i + 9]
+    # a file of this morning, whose parks signal and stand for a fixed time, still passes: it is not refused
+    fixed = text
+    for ln in text.splitlines():
+        code = ln.split(";", 1)[0].strip()
+        if code in WAIT and code != "G4 P{global.frameDwell}":
+            fixed = fixed.replace(ln + "\n", "", 1)
+    problems, summary = toolchanger.check(fixed, 2)
+    assert problems == [] and summary["frame_parks"] == 2 and summary["frame_park_waits"] == 0
+    # a file where only some parks wait was put together by hand: refused
+    half = text.replace("  " + WHILE, "  while false", 1)
+    assert any("wait for the picture and the others do not" in p for p in toolchanger.check(half, 2)[0])
 
 
 def test_parked_gcode_passes_the_checks_and_is_counted():
@@ -124,9 +166,9 @@ G1 X160 Y45 E1.5 F1800
 """ + TAIL
     out = codes(toolchanger.frame_parks(text))
     i = out.index("G1 Z.55 F10500")
-    # retract at the print, prime at the park (slowly: it is the stand), come back, print at once
-    want = (["G1 E0.40000 F1200", STAGE, PARK, "M400"] + MAKE + [AT, "G1 E1.00000 " + PRIME_F, "M400", LEFT,
-            STAGE_BACK, "G1 X155 Y45 F10000", "G1 F10500", "G1 X160 Y45 E1.5 F1800"])
+    # retract at the print, prime at the park (slowly), wait for the picture, come back, print at once
+    want = (["G1 E0.40000 F1200", STAGE, PARK, "M400"] + MAKE + [AT, "G1 E1.00000 " + PRIME_F, "M400"] + WAIT_STOOD
+            + [LEFT, STAGE_BACK, "G1 X155 Y45 F10000", "G1 F10500", "G1 X160 Y45 E1.5 F1800"])
     assert out[i + 1:i + 1 + len(want)] == want
     assert toolchanger.check("\n".join(out), 2)[0] == []
 
@@ -142,8 +184,8 @@ G1 X160 Y46 E1.5 F1800
 """ + TAIL
     out = codes(toolchanger.frame_parks(text))
     i = out.index("G1 Z.55 F10500")
-    want = (["G1 E0.40000 F1200", STAGE, PARK, "M400"] + MAKE + [AT, "G1 E1.00000 " + PRIME_F, "M400", LEFT,
-            STAGE_BACK, "G1 F10500", "G1 X156 Y46"])             # no return to the old spot, no prime at the print
+    want = (["G1 E0.40000 F1200", STAGE, PARK, "M400"] + MAKE + [AT, "G1 E1.00000 " + PRIME_F, "M400"] + WAIT_STOOD
+            + [LEFT, STAGE_BACK, "G1 F10500", "G1 X156 Y46"])    # no return to the old spot, no prime at the print
     assert out[i + 1:i + 1 + len(want)] == want
     assert toolchanger.check("\n".join(out), 2)[0] == []
 
@@ -276,14 +318,17 @@ def test_a_job_with_a_priming_wall_parks_at_the_back_left_and_primes_on_the_wall
     assert summary["frame_park_at"] == toolchanger.FRAME_BACK_PARK == toolchanger.frame_park_point(out)
     assert summary["prime_wall_not_first"] == [] and summary["prime_wall_layers"] == 1
     kinds = [ln.split("timelapse:")[1].strip() for ln in out.splitlines() if "timelapse:" in ln]
-    # the slicer had retracted: straight to the park, the signal, a plain dwell, and nothing else from the park
+    # the slicer had retracted: straight to the park, the signal, the wait for the picture, and nothing else
     one = ["park at the back left, out of the picture", "wait until it is there",
-           "the head is at the park: the frame can be taken", "stand still for the frame",
+           "the head is at the park: the frame can be taken",
+           "stand until timelapse.py says it has the picture, or the wait runs out",
            "the stand is over, the head leaves the park", "the feed rate as it was"]
-    assert kinds == one[:2] + ["the two counters the job signals with, made here if the Duet has none"] + one[2:] + one
+    assert kinds == (one[:2] + ["the globals the job and timelapse.py signal with, made here if the Duet has none"]
+                     + one[2:] + one)
     c = codes(out)
     i = c.index("G1 Z.55 F10500")
-    assert c[i + 1:i + 9] == [BACK, "M400", AT, DWELL, LEFT, "G1 F10500", "G1 X117 Y122.5", "G1 E.5 F1200"]
+    assert c[i + 1:i + 8 + len(WAIT)] == ([BACK, "M400", AT] + WAIT
+                                           + [LEFT, "G1 F10500", "G1 X117 Y122.5", "G1 E.5 F1200"])
     assert STAGE not in c and PARK not in c
 
 
@@ -314,8 +359,9 @@ def test_at_the_back_left_the_park_retracts_and_primes_where_it_left_off_when_th
     assert src != WALL_SRC
     c = codes(toolchanger.frame_parks(src))
     i = c.index("G1 Z.55 F10500")
-    assert c[i + 1:i + 11] == ["G1 E1.90000 F1200", BACK, "M400", AT, DWELL, LEFT, "G1 X106 Y130.5 F10000",
-                               "G1 E2.50000 F1200", "G1 F10500", "G1 X117 Y122.5"]
+    assert c[i + 1:i + 10 + len(WAIT)] == (["G1 E1.90000 F1200", BACK, "M400", AT] + WAIT
+                                            + [LEFT, "G1 X106 Y130.5 F10000", "G1 E2.50000 F1200", "G1 F10500",
+                                               "G1 X117 Y122.5"])
     # the layer below ended on the wall, so that prime lands on the wall: the rule holds, nothing to move
     assert toolchanger.prime_wall_first(src)[0] == [] and toolchanger.wall_first(src) == src
 

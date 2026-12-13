@@ -92,14 +92,36 @@ FRAME_PARK_NEAR = 10.0              # mm: a print area that comes this close has
 # Edwin); agent.py sets both to 0 before a print.
 FRAME_AT_GLOBAL = "frameAt"
 FRAME_LEFT_GLOBAL = "frameLeft"
-# How long the head stands at the park, in milliseconds. The job reads it at
+# The head waits at the park for the picture (owner, 2026-12-06). On the
+# second teeth_collars print the stand was a fixed 800 ms, and 4 of 139
+# pictures came 3.4 to 5.7 s after the head arrived, behind a request to the
+# Duet or the Jetson that timed out and was sent again: the head had left,
+# and two of the four show it over the part. So the job now stands until
+# timelapse.py says it has the picture, by setting global.frameShot to the
+# park's number (frame_wait_code): a loop of short dwells, FRAME_WAIT_STEP_MS
+# each, that ends when frameShot has caught up with frameAt or after
+# global.frameWait milliseconds of dwells (FRAME_WAIT_MS; the firmware's own
+# time for each turn of the loop comes on top). A park that got no answer
+# adds one to global.frameMiss and an answered one sets it to 0; after
+# FRAME_MISS_MAX parks in a row with no answer (timelapse.py has stopped, or
+# was never started) the head no longer waits and stands for
+# global.frameDwell, as it did before, and waits again as soon as one park
+# is answered within that stand.
+FRAME_SHOT_GLOBAL = "frameShot"
+FRAME_MISS_GLOBAL = "frameMiss"
+FRAME_WAIT_GLOBAL = "frameWait"
+FRAME_WAIT_MS = 10000               # the longest wait for the picture: two lost requests and a slow Jetson fit in it
+FRAME_WAIT_STEP_MS = 50
+FRAME_MISS_MAX = 3
+# How long the head stands at the park when it does not wait, in milliseconds
+# (a park whose answers have stopped, and the slow prime at the brush park).
+# Until 2026-12-06 this was the stand at every park. The job reads it at
 # every park from the Duet's global.frameDwell when there is one, so it can be
 # changed while a print runs (agent.py HOST frame-dwell MS); the number written
 # into the file is what a print started without Edwin gets. Where the park
-# primes, the prime IS the stand: its feed rate is set so that it lasts that
-# long (frame_prime_code), and the head stands still for it. Where the slicer
-# had retracted itself and will prime elsewhere, the stand is a dwell
-# (frame_dwell_code). Why 800: the stand starts when the head arrives; the
+# primes, the prime lasts that long (frame_prime_code) and the head stands
+# still for it, then waits for the picture like any other park. Why 800, when
+# it was the stand at every park: the stand starts when the head arrives; the
 # poll that sees the signal starts up to 0.19 s later (0.1 s between polls
 # and two requests), the Jetson has the picture 0.23 to 0.49 s after that
 # (138 frames of teeth_collars, median 0.33; 0.37 to 0.56 on brush_tube the
@@ -365,6 +387,23 @@ def _filament_by_height(text):
     return {z: round(v, 3) for z, v in per.items()}
 
 
+HEIGHT_TOL_MM = 0.0015    # one step of _filament_by_height's rounding, and a little
+
+
+def _same_filament_by_height(a, b, tol=HEIGHT_TOL_MM):
+    """Whether two _filament_by_height tables say the same: the same heights, and at each the same filament
+    to within one step of the table's rounding.
+
+    Not ``a == b``. The slicer's E words have five decimals, so about one layer in a hundred has a total
+    that ends exactly on a half micron (x.xxx50); adding its moves up in another order, which is what
+    re-ordering a layer's blocks does, then rounds it the other way, and the tables differ by 0.001 mm
+    where no filament has moved. recorder_v3p (2026-12-12, 378 of 871 layers re-ordered) was refused for
+    24.365 against 24.364 mm at Z 65.35 with every other height and the total the same. Filament that
+    really changed height shows as a missing height or as a move's worth of filament, far more than this.
+    """
+    return a.keys() == b.keys() and all(abs(a[z] - b[z]) <= tol for z in a)
+
+
 def wall_first(text):
     """Return the G-code with the priming wall printed first in every layer after the first.
 
@@ -607,7 +646,7 @@ def wall_first(text):
         raise ValueError("re-ordering left the file wrong: " + "; ".join(after_[2][:3]))
     if after_[3] > max(before[3], r_len) + 1e-6:
         raise ValueError(f"re-ordering left a retract or prime of {after_[3]:.3f} mm, more than the slicer's")
-    if _filament_by_height(text) != _filament_by_height(new):
+    if not _same_filament_by_height(_filament_by_height(text), _filament_by_height(new)):
         raise ValueError("re-ordering changed the height at which some filament is laid down")
     left = prime_wall_first(new)[0]
     if left:
@@ -651,15 +690,46 @@ def frame_dwell_code(dwell_ms=FRAME_DWELL_MS):
     return f"G4 P{{exists({g}) ? {g} : {dwell_ms:g}}}"
 
 
-def frame_signal_code(first=False):
+def frame_signal_code(first=False, dwell_ms=FRAME_DWELL_MS):
     """The lines that tell timelapse.py the head has arrived at the park; ``first``: make the globals if missing."""
     lines = []
     if first:
-        lines += ["; timelapse: the two counters the job signals with, made here if the Duet has none",
-                  f"if !exists(global.{FRAME_AT_GLOBAL})", f"  global {FRAME_AT_GLOBAL} = 0",
-                  f"if !exists(global.{FRAME_LEFT_GLOBAL})", f"  global {FRAME_LEFT_GLOBAL} = 0"]
+        lines.append("; timelapse: the globals the job and timelapse.py signal with, made here if the Duet has none")
+        for name, value in ((FRAME_AT_GLOBAL, 0), (FRAME_LEFT_GLOBAL, 0), (FRAME_SHOT_GLOBAL, 0),
+                            (FRAME_MISS_GLOBAL, 0), (FRAME_WAIT_GLOBAL, FRAME_WAIT_MS),
+                            (FRAME_DWELL_GLOBAL, dwell_ms)):
+            lines += [f"if !exists(global.{name})", f"  global {name} = {value:g}"]
     return lines + ["; timelapse: the head is at the park: the frame can be taken",
                     f"set global.{FRAME_AT_GLOBAL} = global.{FRAME_AT_GLOBAL} + 1"]
+
+
+def frame_wait_code(stood=False):
+    """The lines that hold the head at the park until timelapse.py has the picture (see FRAME_SHOT_GLOBAL).
+
+    They follow frame_signal_code. ``stood``: the head has already stood
+    for global.frameDwell (the slow prime at the brush park), so a park whose
+    answers have stopped adds no dwell of its own.
+    """
+    at, shot, miss = (f"global.{g}" for g in (FRAME_AT_GLOBAL, FRAME_SHOT_GLOBAL, FRAME_MISS_GLOBAL))
+    lines = ["; timelapse: stand until timelapse.py says it has the picture, or the wait runs out",
+             f"if {miss} < {FRAME_MISS_MAX}",
+             f"  {frame_wait_line()}",
+             f"    G4 P{FRAME_WAIT_STEP_MS}"]
+    if not stood:
+        lines += ["else", f"  G4 P{{global.{FRAME_DWELL_GLOBAL}}} ; no answer at the last {FRAME_MISS_MAX} parks: "
+                          "the plain stand"]
+    return lines + [f"if {shot} < {at}", f"  set {miss} = {miss} + 1", "else", f"  set {miss} = 0"]
+
+
+def frame_wait_line():
+    """The loop's own line: it is how a park that waits for the picture is told from one that does not."""
+    return (f"while global.{FRAME_SHOT_GLOBAL} < global.{FRAME_AT_GLOBAL} "
+            f"&& iterations * {FRAME_WAIT_STEP_MS} < global.{FRAME_WAIT_GLOBAL}")
+
+
+def frame_wait_count(text):
+    """How many of the G-code's parks wait for timelapse.py to say it has the picture."""
+    return text.count(frame_wait_line())
 
 
 def frame_left_code():
@@ -715,14 +785,14 @@ def frame_parks(text, dwell_ms=FRAME_DWELL_MS, brush=None):
     looked past: the head goes from the park to the start of the layer, not
     back over the part) or, when what follows is not a travel in X and Y, it
     goes back to where it was. Where the slicer did not retract, the park
-    retracts before it leaves the print and primes at the park, slowly, so
-    that the prime is the stand (frame_prime_code); nothing is primed at the
-    print. Where the slicer did retract, it primes at the print itself and the
-    stand is a dwell (frame_dwell_code). A FRAME_RETRACT length of 0 also
-    gives the dwell, with no retract and no prime.
+    retracts before it leaves the print and primes at the park, slowly
+    (frame_prime_code); nothing is primed at the print. Where the slicer did
+    retract, it primes at the print itself. A FRAME_RETRACT length of 0 gives
+    no retract and no prime. At every park the head then stands until
+    timelapse.py says it has the picture (frame_wait_code).
 
     A file with a priming wall (prime_wall_of) parks at the back left,
-    FRAME_BACK_PARK: straight there, a dwell, and the slicer's travel to the
+    FRAME_BACK_PARK: straight there, the stand, and the slicer's travel to the
     wall, where the slicer primes. The slicer has retracted at such a layer
     change; at one where it has not, the park retracts, comes back to where it
     was and primes there.
@@ -803,14 +873,13 @@ def frame_parks(text, dwell_ms=FRAME_DWELL_MS, brush=None):
             out.append(f"G53 G1 X{FRAME_BACK_PARK[0]:g} Y{FRAME_BACK_PARK[1]:g} F{FRAME_FEED} "
                        "; timelapse: park at the back left, out of the picture")
         out.append("M400 ; timelapse: wait until it is there")
-        out.extend(frame_signal_code(first=n_park == 0))
+        out.extend(frame_signal_code(first=n_park == 0, dwell_ms=dwell_ms))
         n_park += 1
         if own_retract and brush:
             out.append(f"{frame_prime_code(e_back, length, dwell_ms)} "
                        "; timelapse: prime slowly, standing for the frame")
             out.append("M400 ; timelapse: wait until it has primed")
-        else:
-            out.append(f"{frame_dwell_code(dwell_ms)} ; timelapse: stand still for the frame")
+        out.extend(frame_wait_code(stood=own_retract and brush))
         out.extend(frame_left_code())
         if brush:
             out.append(f"{stage} F{FRAME_BRUSH_FEED} ; timelapse: back through the brush")
@@ -945,6 +1014,10 @@ def check(text, tool):
     if parks and frame_signal_count(text) < parks:
         problems.append(f"{parks - frame_signal_count(text)} of the {parks} timelapse parks do not tell timelapse.py "
                         "that the head has arrived (sliced before 2026-12-06?): slice the model again")
+    waits = frame_wait_count(text)
+    if waits and waits != parks:
+        problems.append(f"{waits} of the {parks} timelapse parks wait for the picture and the others do not: "
+                        "slice the model again")
     nozzle = FRAME_BACK_PARK_NOZZLE if park_at == FRAME_BACK_PARK else FRAME_PARK_NOZZLE
     over = bool(parks and extruding_moves
                 and lo[0] - near <= nozzle[0] <= hi[0] + near
@@ -958,6 +1031,7 @@ def check(text, tool):
         "tool_temp": print_temp,
         "frame_parks": parks,
         "frame_park_at": park_at,
+        "frame_park_waits": frame_wait_count(text),   # the parks that stand until timelapse.py has the picture
         "frame_park_over_print": over,   # the print area reaches the spot where the nozzle stands at the park
     }
     if not_first is not None:            # a priming wall: the layers that do not start on it, of how many

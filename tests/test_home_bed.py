@@ -108,6 +108,28 @@ def test_park_check_passes_a_short_part_or_a_guarded_macro(fake):
     assert agent.park_check(d, 2, 179.15) == {"max_z": 179.15, "safe_z": 65.0, "park_guarded": True, "tall": True}
 
 
+def test_park_check_follows_the_drop_off_into_the_home_macro_it_runs(fake):
+    # the Duet on 2026-12-06: tfree2.g guarded, but it homes Y, and homey.g took the bed to SafeZ with no guard
+    homey = "M400\nM561\nG90\nG53 G1 H2 Z{global.SafeZ} F1200 ; h2\nG91\nG53 G1 H1 Y-400 F4000\nG90\n"
+    fake.files["0:/sys/tfree2.g"] = GUARDED_TFREE.replace(";Move In", "G28 Y\n;Move In").encode()
+    fake.files["0:/sys/homey.g"] = homey.encode()
+    d = client(fake)
+    with pytest.raises(SystemExit, match="or a home macro it runs with G28"):
+        agent.park_check(d, 2, 179.15)
+    assert agent.park_check(d, 2, 30.0)["tall"] is False        # a short part is not held up by it
+    fake.files["0:/sys/homey.g"] = homey.replace("G53 G1 H2 Z", duet.PARK_GUARD + "\n  G53 G1 H2 Z").encode()
+    assert agent.park_check(d, 2, 179.15)["park_guarded"] is True
+    # a Y home written out in the macro itself, with no move of the bed, is as good
+    fake.files["0:/sys/tfree2.g"] = GUARDED_TFREE.replace(";Move In", "G91\nG53 G1 H1 Y-400 F4000\nG90\n;Move In").encode()
+    fake.files["0:/sys/homey.g"] = homey.encode()
+    assert agent.park_check(d, 2, 179.15)["park_guarded"] is True
+    # and a home macro that cannot be read is not trusted
+    fake.files["0:/sys/tfree2.g"] = GUARDED_TFREE.replace(";Move In", "G28 Y\n;Move In").encode()
+    del fake.files["0:/sys/homey.g"]
+    with pytest.raises(SystemExit, match="could not be checked"):
+        agent.park_check(d, 2, 179.15)
+
+
 def test_park_check_refuses_a_tall_part_when_the_macro_cannot_be_read(fake):
     d = client(fake)  # no sys/tfree2.g on the fake
     with pytest.raises(SystemExit, match="could not be checked"):
@@ -292,5 +314,8 @@ def test_print_job_sets_the_park_counters_to_zero_before_the_print(fake, monkeyp
     agent.print_job(client(fake), str(p), 2, "auto", "size", True, str(tmp_path / "tl"), 0, job=str(tmp_path))
     start = next(i for i, g in enumerate(fake.gcode_log) if g.startswith("M32"))
     assert {"set global.frameAt = 0", "set global.frameLeft = 0"} <= set(fake.gcode_log[:start])
+    # and what the wait for the picture goes by: no picture yet, no park unanswered, the longest wait
+    assert {"global frameShot = 0", "global frameMiss = 0",
+            f"global frameWait = {agent.toolchanger.FRAME_WAIT_MS}"} <= set(fake.gcode_log[:start])
     # the timelapse is told the job signals its parks, and finds both counters at 0 when it starts
     assert started["park"] and started["at"]["frameAt"] == 0 and started["at"]["frameLeft"] == 0

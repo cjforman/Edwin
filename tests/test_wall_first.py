@@ -190,6 +190,29 @@ def test_with_z_hop_the_travel_back_to_the_part_is_lifted_too():
     assert toolchanger._filament_by_height(out) == toolchanger._filament_by_height(HOP_CARRIES_ON)
 
 
+def test_the_height_check_allows_one_step_of_rounding_and_no_more():
+    # recorder_v3p (2026-12-12): 378 of 871 layers re-ordered, and one height's total, which ended on a half
+    # micron, rounded the other way when its moves were added up in the new order. Nothing had moved.
+    same = toolchanger._same_filament_by_height
+    before = {0.35: 30.118, 65.35: 24.365, 65.55: 24.402}
+    assert same(before, dict(before))
+    assert same(before, {**before, 65.35: 24.364})                      # the rounding step: the same file
+    assert not same(before, {**before, 65.35: 24.363})                  # two steps: not rounding
+    assert not same(before, {**before, 65.35: 23.165, 65.55: 25.602})   # a move's filament at another height
+    assert not same(before, {0.35: 30.118, 65.35: 24.365})              # a height gone
+    assert not same(before, {**before, 65.75: 0.001})                   # a height that was not there
+
+
+def test_adding_a_layer_up_in_another_order_can_round_the_other_way():
+    # why the check cannot be ``==``: the same five-decimal moves, a total that ends on a half micron
+    steps = [0.03377, 0.01205, 1.08419, 0.25, 0.02112, 0.41337, 0.5]
+    steps.append(round(2.3645 - sum(steps), 5))
+    orders = {round(sum(steps[i:] + steps[:i]), 3) for i in range(len(steps))}
+    orders |= {round(sum(reversed(steps)), 3), round(sum(sorted(steps)), 3)}
+    assert orders <= {2.364, 2.365}                # never further apart than one step
+    assert all(toolchanger._same_filament_by_height({1.0: a}, {1.0: b}) for a in orders for b in orders)
+
+
 def test_with_z_hop_the_head_goes_from_the_park_to_the_wall_not_back_over_the_part():
     # the slicer lifts before its travel to the wall: the park looks past the lift, and does not send the head
     # back to where it was (over the part) first
