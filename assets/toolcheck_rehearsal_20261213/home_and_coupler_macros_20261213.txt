@@ -1,0 +1,150 @@
+===== 0:/sys/homeall.g
+; homeall.g
+; called to home all axes
+M400 ; wait for all moves to finish
+
+M561   ; disable mesh/tranforms
+; absolute move to machine coord safez, unhomed allowed (H2).
+G90
+G53 G1 H2 Z{global.SafeZ} F1200
+
+
+
+M98 P"homec.g"			; Home C (ToolHead)
+
+M98 P"homex.g"			; Home X (includes call to home y)
+
+M98 P"homez.g"			; Home Z
+
+G53 G1 Z{global.SafeZ} F3000		; Park
+G53 G1 X150 Y-49 F12000		; Park
+===== 0:/sys/homec.g
+; homec.g
+; called to home the C axis (coupler)
+
+M400  ; wait for all motions to stop
+M561   ; disable mesh/tranforms
+G90 ; absolute mode
+; 2026-12-06: only when the bed is closer than SafeZ. A bed further away than that has a tall part
+; on it, and this move would raise the part into the nozzle (tfree0.g and tfree2.g home Y with
+; G28 Y at every drop-off). Just switched on, the Duet takes Z for 0 and the bed goes down as before.
+if move.axes[2].machinePosition < global.SafeZ
+  G53 G1 H2 Z{global.SafeZ} F1200
+
+G91 ; relative mode
+
+M913 C70					; C MOTOR TO 70% CURRENT
+G1 H2 C-500 F5000           ; move uncoupler to position -500  more than enough to get it to end of motion range
+G92 C-45                    ;  Declare this position C= -45
+G90                         ; absolute mode
+M913 C100					; C MOTOR TO 100% CURRENT
+
+;Open Coupler ; return coupler to open position
+M98 P"/macros/Coupler - Unlock"
+
+===== 0:/sys/homex.g
+; homex.g
+; called to home the x axis
+
+M98 P"homey.g" ; always home y before x. Other wise the x end stop won't be struck! 
+
+; Following is a repeat of what is in homey.g, so it shouldn't change anything.
+M400 ; wait for all moves to finish
+M561 ; disable mesh/tranforms
+G90  ; absolute mode 
+; 2026-12-06: only when the bed is closer than SafeZ. A bed further away than that has a tall part
+; on it, and this move would raise the part into the nozzle (tfree0.g and tfree2.g home Y with
+; G28 Y at every drop-off). Just switched on, the Duet takes Z for 0 and the bed goes down as before.
+if move.axes[2].machinePosition < global.SafeZ
+  G53 G1 H2 Z{global.SafeZ} F1200
+
+G91 ; use relative positioning
+
+G53 G1 H1 X-400 F10000 ; fast seek end stop move left 400 mm until endstop triggers 
+
+G53 G1 X5 F10000 ; move away from endstop 
+
+G53 G1 H1 X-20 F300 ; slow seek endstop move left 20 mm until endstop triggers 
+
+G53 G1 X5 F300 ; move away from endstop
+
+G90 ; back to absolute positioning 
+===== 0:/sys/homey.g
+; homey.g
+; called to home the Y axis
+
+M400 ; wait for all moves to finish
+M561 ; disable mesh/tranforms
+G90  ; absolute mode 
+; 2026-12-06: only when the bed is closer than SafeZ. A bed further away than that has a tall part
+; on it, and this move would raise the part into the nozzle (tfree0.g and tfree2.g home Y with
+; G28 Y at every drop-off). Just switched on, the Duet takes Z for 0 and the bed goes down as before.
+if move.axes[2].machinePosition < global.SafeZ
+  G53 G1 H2 Z{global.SafeZ} F1200
+
+G91 ; relative mode
+
+G53 G1 H1 Y-400 F4000 ; fast seek to end stop move towards front 400 mm until endstop triggers 
+
+G53 G1 Y5 F4000 ; move away from endstop 
+
+G53 G1 H1 Y-400 F300 ; slow re-seek move towards front 400 mm until endstop triggers 
+
+G53 G1 Y2 F300 ; release
+
+G90 ; back to absolute positioning 
+
+
+
+===== 0:/macros/Coupler - Unlock
+; Coupler - Unlock
+; 2026-11-07: the unlock angle comes from global.unlockAngle (default 241) so the host can retry a
+; dock at a different coupler angle without editing this macro; set it with: set global.unlockAngle = 236
+if !exists(global.unlockAngle)
+  global unlockAngle = 241
+G1 C{global.unlockAngle} F10000
+M400
+
+===== 0:/macros/Coupler - Lock
+G1 C40 F10000
+M400
+
+===== 0:/sys listing
+   config.g 12011 2026-07-12T17:49:50
+   Duet2CombinedFirmware.bin 522520 2025-12-30T22:40:48
+   Duet2CombinedIAP.bin 40884 2020-05-12T11:45:40
+   homey.g 817 2026-12-12T14:43:30
+   homex.g 990 2026-12-12T16:53:26
+   tfree0.g 1609 2026-11-07T11:28:18
+   config.g.bak 12011 2026-01-03T14:57:08
+   homec.g 913 2026-12-12T16:53:28
+   homeall.g 394 2025-12-31T01:17:34
+   globals.g 0 2025-12-31T18:29:32
+   resurrect.g 910 2026-12-13T11:58:06
+   homez.g 486 2025-12-31T10:16:46
+   tfree1.g 1154 2026-11-07T11:28:18
+   tfree2.g 1578 2026-11-07T11:28:20
+   tfree3.g 1582 2026-11-07T11:28:20
+   dwc2settings.json 8961 2025-12-31T16:21:52
+   tpre0.g 631 2026-10-30T23:22:18
+   tpre1.g 904 2026-10-30T23:22:18
+   tpre2.g 678 2026-10-30T23:22:18
+   tpre3.g 681 2026-10-30T23:22:20
+   tpost0.g 98 2025-12-29T23:20:22
+   tpost1.g 575 2025-12-29T23:20:56
+   tpost2.g 166 2025-12-29T23:21:40
+   tpost3.g 88 2022-05-25T14:44:26
+   heightmap.csv 567 2026-11-07T00:09:10
+   homey_before_20261212.g 504 2026-12-12T14:43:30
+   dwc-settings.json 1508 2026-08-24T22:19:12
+   config-override.g 479 2025-02-22T17:41:36
+   tpu.cfg 646 2025-12-25T10:42:42
+   homex_before_20261212.g 678 2026-12-12T16:53:26
+   homec_before_20261212.g 568 2026-12-12T16:53:28
+===== 0:/macros listing
+   Coupler - Lock 21 2021-12-02T13:48:08
+   Coupler - Unlock 319 2026-11-07T10:19:40
+   SETNETWORK 134 2026-07-12T17:48:28
+   wipe.g 1045 2025-12-31T11:14:22
+   unload.g 656 2026-01-01T23:04:06
+   load.g 610 2025-08-24T19:47:42

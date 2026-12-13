@@ -1,0 +1,111 @@
+12:11:31 state: idle, tool 2, machine {'X': 155.575, 'Y': 58.955, 'Z': 7.15, 'C': 40.001}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}, endstops [False, False, None, None], heaters ['active', None, 'off', 'fault'] at [59.99, None, 24.61, 39.52]
+12:11:35 camera: whole-sensor view in force after 1 try, frames 1632x1232
+12:11:38 state: idle, tool 2, machine {'X': 155.575, 'Y': 58.955, 'Z': 7.15, 'C': 40.001}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}, endstops [False, False, None, None], heaters ['active', None, 'off', 'fault'] at [60.02, None, 24.64, 39.24]
+12:11:38 frame 000_asfound.png with the head at X155.575 Y58.955 Z7.15, firmware tool 2
+12:11:57 SENT M140 S0
+12:12:01 SENT G90
+12:12:04 SENT G53 G1 Z65 F1200
+12:12:09 SENT G53 G1 X212.5 Y150 F6000
+12:12:16 camera: whole-sensor view in force after 1 try, frames 1632x1232
+12:12:19 state: idle, tool 2, machine {'X': 212.5, 'Y': 150.0, 'Z': 65.0, 'C': 40.001}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}, endstops [False, False, None, None], heaters ['active', None, 'off', 'fault'] at [58.84, None, 24.61, 37.94]
+12:12:19 frame 001_T2_with_a.png with the head at X212.5 Y150.0 Z65.0, firmware tool 2; Edwin's check for T2: uncertain (window: error, to head_empty 13.0, to head_with_tool 20.4)
+12:12:19 SENT T-1
+12:12:33    reply: Error: Can't turn heater 3 on while in fault state
+12:12:36 state: idle, tool -1, machine {'X': 212.5, 'Y': 150.0, 'Z': 65.248, 'C': 240.997}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}, endstops [False, False, None, None], heaters ['active', None, 'off', 'fault'] at [57.8, None, 24.61, 37.45]
+12:12:36 frame 002_T2_empty_a.png with the head at X212.5 Y150.0 Z65.248, firmware tool -1; Edwin's check for T2: uncertain (window: error, to head_empty 19.9, to head_with_tool 26.1)
+12:14:34 state: idle, tool -1, machine {'X': 212.5, 'Y': 150.0, 'Z': 65.248, 'C': 240.997}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}, endstops [False, False, None, None], heaters ['active', None, 'off', 'fault'] at [53.88, None, 24.66, 34.67]
+12:14:34 SENT G28
+12:15:04 state: idle, tool -1, machine {'X': 150.0, 'Y': -49.0, 'Z': 65.0, 'C': 240.997}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}, endstops [False, False, None, None], heaters ['active', None, 'off', 'fault'] at [53.06, None, 24.69, 34.06]
+12:15:17 SENT T2
+12:15:23    reply: Error: Can't turn heater 3 on while in fault state
+12:15:27 camera: whole-sensor view in force after 1 try, frames 1632x1232
+12:15:29 state: idle, tool 2, machine {'X': 212.5, 'Y': 150.0, 'Z': 65.0, 'C': 40.001}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}, endstops [False, False, None, None], heaters ['active', None, 'off', 'fault'] at [52.42, None, 24.66, 33.66]
+12:15:29 frame 003_T2_pick1.png with the head at X212.5 Y150.0 Z65.0, firmware tool 2; Edwin's check for T2: uncertain (window: error, to head_empty 20.4, to head_with_tool 16.5)
+12:25:29 state: idle, tool 2, machine {'X': 150.0, 'Y': -49.0, 'Z': 65.0, 'C': 240.997}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}, endstops [False, False, None, None], heaters ['active', None, 'off', 'fault'] at [41.17, None, 24.66, 29.22]
+12:25:44 SENT T-1 P0
+12:25:48    reply: Error: Can't turn heater 3 on while in fault state
+12:25:48 state: idle, tool -1, machine {'X': 150.0, 'Y': -49.0, 'Z': 65.0, 'C': 240.997}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}, endstops [False, False, None, None], heaters ['active', None, 'off', 'fault'] at [40.86, None, 24.66, 29.04]
+12:25:48 SENT G53 G1 X212.5 Y150 F6000
+12:25:56 camera: whole-sensor view in force after 1 try, frames 1632x1232
+12:25:58 state: idle, tool -1, machine {'X': 212.5, 'Y': 150.0, 'Z': 65.0, 'C': 240.997}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}, endstops [False, False, None, None], heaters ['active', None, 'off', 'fault'] at [40.64, None, 24.66, 29.04]
+12:25:59 frame 004_T2_empty_b.png with the head at X212.5 Y150.0 Z65.0, firmware tool -1; Edwin's check as committed for T2: uncertain (window: error, to head_empty 14.0, to head_with_tool 19.9); BY CORRELATION: empty (with head_empty +0.93, with head_with_tool -0.14)
+12:25:59 the camera says 'empty': going on
+12:25:59 SENT T2
+12:26:04    reply: Error: Can't turn heater 3 on while in fault state
+12:26:07 state: idle, tool 2, machine {'X': 212.5, 'Y': 150.0, 'Z': 65.0, 'C': 40.001}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}, endstops [False, False, None, None], heaters ['active', None, 'off', 'fault'] at [40.57, None, 24.69, 28.99]
+12:26:07 frame 005_T2_with_b.png with the head at X212.5 Y150.0 Z65.0, firmware tool 2; Edwin's check as committed for T2: uncertain (window: error, to head_empty 21.9, to head_with_tool 13.8); BY CORRELATION: with_tool (with head_empty -0.17, with head_with_tool +0.92)
+12:26:07 the camera says 'with_tool': going on
+12:26:07 SENT T-1
+12:26:22    reply: Error: Can't turn heater 3 on while in fault state
+12:26:25 state: idle, tool -1, machine {'X': 212.5, 'Y': 150.0, 'Z': 65.0, 'C': 240.997}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}, endstops [False, False, None, None], heaters ['active', None, 'off', 'fault'] at [40.29, None, 24.66, 28.88]
+12:26:25 frame 006_T2_empty_c.png with the head at X212.5 Y150.0 Z65.0, firmware tool -1; Edwin's check as committed for T2: uncertain (window: error, to head_empty 15.1, to head_with_tool 20.8); BY CORRELATION: empty (with head_empty +0.91, with head_with_tool -0.18)
+12:33:23 state: idle, tool -1, machine {'X': 212.5, 'Y': 150.0, 'Z': 65.0, 'C': 240.997}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}, endstops [False, False, None, None], heaters ['active', None, 'off', 'fault'] at [35.52, None, 24.61, 27.37]
+12:37:08 camera: whole-sensor view in force after 1 try, frames 1632x1232
+12:37:11 state: idle, tool -1, machine {'X': 212.5, 'Y': 150.0, 'Z': 65.0, 'C': 240.997}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}, endstops [False, False, None, None], heaters ['off', None, 'off', 'fault'] at [33.36, None, 24.54, 27.0]
+12:37:11 frame 007_T2_afterdrop_e.png with the head at X212.5 Y150.0 Z65.0, firmware tool -1; Edwin's check as committed for T2: empty (window: empty, to head_empty 0.9, to head_with_tool -0.2); BY CORRELATION: empty (with head_empty +0.92, with head_with_tool -0.18)
+12:37:45 SENT G53 G1 X304.5 Y150 F6000
+12:37:53 camera: whole-sensor view in force after 1 try, frames 1632x1232
+12:37:55 state: idle, tool -1, machine {'X': 304.5, 'Y': 150.0, 'Z': 65.0, 'C': 240.997}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}, endstops [False, False, None, None], heaters ['off', None, 'off', 'fault'] at [33.12, None, 24.59, 26.89]
+12:37:56 frame 008_T3_empty_a.png with the head at X304.5 Y150.0 Z65.0, firmware tool -1; Edwin's check as committed for T3: empty (window: empty, to head_empty 0.9, to head_with_tool 0.4); BY CORRELATION: empty (with head_empty +0.87, with head_with_tool +0.44)
+12:37:56 the camera says 'empty': going on
+12:37:56 SENT T3
+12:38:05 state: idle, tool 3, machine {'X': 304.5, 'Y': 150.0, 'Z': 65.0, 'C': 40.001}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}, endstops [False, False, None, None], heaters ['off', None, 'off', 'fault'] at [32.98, None, 24.54, 26.89]
+12:38:05 frame 009_T3_with_a.png with the head at X304.5 Y150.0 Z65.0, firmware tool 3; Edwin's check as committed for T3: with_tool (window: with_tool, to head_empty 0.3, to head_with_tool 0.9); BY CORRELATION: with_tool (with head_empty +0.31, with head_with_tool +0.93)
+12:38:05 the camera says 'with_tool': going on
+12:38:05 SENT T-1
+12:38:23 state: idle, tool -1, machine {'X': 304.5, 'Y': 150.0, 'Z': 65.0, 'C': 240.997}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}, endstops [False, False, None, None], heaters ['off', None, 'off', 'fault'] at [32.89, None, 24.59, 26.83]
+12:38:23 frame 010_T3_empty_b.png with the head at X304.5 Y150.0 Z65.0, firmware tool -1; Edwin's check as committed for T3: empty (window: empty, to head_empty 0.9, to head_with_tool 0.4); BY CORRELATION: empty (with head_empty +0.88, with head_with_tool +0.42)
+12:39:05 SENT G53 G1 X278.1 Y123.1 F6000
+12:39:08 SENT G53 G1 X319.6 Y123.1 F5000
+12:39:16 camera: whole-sensor view in force after 1 try, frames 1632x1232
+12:39:18 state: idle, tool -1, machine {'X': 319.6, 'Y': 123.1, 'Z': 65.0, 'C': 240.997}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}, endstops [False, False, None, None], heaters ['off', None, 'off', 'fault'] at [32.42, None, 24.54, 26.86]
+12:39:18 frame 011_T1_empty_a.png with the head at X319.6 Y123.1 Z65.0, firmware tool -1
+12:39:18 SENT M98 P"0:/macros/Coupler - Unlock"
+12:39:22 SENT G53 G1 X75 Y150 F12000
+12:39:25 SENT G53 G1 X75 Y210 F12000
+12:39:29 SENT G53 G1 X75 Y221.3 F1500
+12:39:32 SENT M98 P"0:/macros/Coupler - Lock"
+12:39:36 SENT G53 G1 X75 Y150 F4000
+12:39:42 state: idle, tool -1, machine {'X': 75.0, 'Y': 150.0, 'Z': 65.0, 'C': 40.001}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}, endstops [False, False, None, None], heaters ['off', None, 'off', 'fault'] at [32.3, None, 24.51, 26.72]
+12:39:42 frame 012_T1_with_at_dockpark.png with the head at X75.0 Y150.0 Z65.0, firmware tool -1
+12:39:42 SENT G53 G1 X278.1 Y123.1 F6000
+12:39:46 SENT G53 G1 X319.6 Y123.1 F5000
+12:39:52 state: idle, tool -1, machine {'X': 319.6, 'Y': 123.1, 'Z': 65.0, 'C': 40.001}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}, endstops [False, False, None, None], heaters ['off', None, 'off', 'fault'] at [32.18, None, 24.54, 26.66]
+12:39:52 frame 013_T1_with_a.png with the head at X319.6 Y123.1 Z65.0, firmware tool -1
+12:41:11 camera: whole-sensor view in force after 1 try, frames 1632x1232
+12:41:14 state: idle, tool -1, machine {'X': 319.6, 'Y': 123.1, 'Z': 65.0, 'C': 40.001}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}, endstops [False, False, None, None], heaters ['off', None, 'off', 'fault'] at [31.63, None, 24.51, 26.58]
+12:41:14 frame 014_T1_with_b.png with the head at X319.6 Y123.1 Z65.0, firmware tool -1; Edwin's check as committed for T1: with_tool (dock: with_tool, to head_empty -0.5, to head_with_tool 1.0); (head: with_tool, to head_empty 0.3, to head_with_tool 1.0); BY CORRELATION: with_tool (with head_empty +0.12, with head_with_tool +1.00)
+12:41:14 the camera says 'with_tool': going on
+12:41:14 SENT G53 G1 X75 Y100 F12000
+12:41:17 SENT G53 G1 X75 Y150 F12000
+12:41:21 SENT G53 G1 X75 Y200 F12000
+12:41:24 SENT G53 G1 X75 Y221.3 F5000
+12:41:28 SENT M98 P"0:/macros/Coupler - Unlock"
+12:41:32 SENT G53 G1 X75 Y150 F4000
+12:41:36 SENT G53 G1 X278.1 Y123.1 F6000
+12:41:39 SENT G53 G1 X319.6 Y123.1 F5000
+12:41:45 state: idle, tool -1, machine {'X': 319.6, 'Y': 123.1, 'Z': 65.0, 'C': 240.997}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}, endstops [False, False, None, None], heaters ['off', None, 'off', 'fault'] at [31.38, None, 24.48, 26.46]
+12:41:45 frame 015_T1_empty_b.png with the head at X319.6 Y123.1 Z65.0, firmware tool -1; Edwin's check as committed for T1: empty (dock: empty, to head_empty 1.0, to head_with_tool -0.3); (head: empty, to head_empty 1.0, to head_with_tool 0.2); BY CORRELATION: empty (with head_empty +0.93, with head_with_tool +0.06)
+12:41:45 the camera says 'empty': going on
+12:41:45 SENT G53 G1 X75 Y150 F12000
+12:41:49 SENT G53 G1 X75 Y210 F12000
+12:41:52 SENT G53 G1 X75 Y221.3 F1500
+12:41:56 SENT M98 P"0:/macros/Coupler - Lock"
+12:42:00 SENT G53 G1 X75 Y150 F4000
+12:42:03 SENT G53 G1 X278.1 Y123.1 F6000
+12:42:07 SENT G53 G1 X319.6 Y123.1 F5000
+12:42:13 state: idle, tool -1, machine {'X': 319.6, 'Y': 123.1, 'Z': 65.0, 'C': 40.001}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}, endstops [False, False, None, None], heaters ['off', None, 'off', 'fault'] at [31.26, None, 24.48, 26.46]
+12:42:14 frame 016_T1_with_c.png with the head at X319.6 Y123.1 Z65.0, firmware tool -1; Edwin's check as committed for T1: with_tool (dock: with_tool, to head_empty -0.4, to head_with_tool 1.0); (head: with_tool, to head_empty 0.2, to head_with_tool 1.0); BY CORRELATION: with_tool (with head_empty +0.12, with head_with_tool +0.99)
+12:42:14 the camera says 'with_tool': going on
+12:42:14 SENT G53 G1 X75 Y100 F12000
+12:42:17 SENT G53 G1 X75 Y150 F12000
+12:42:21 SENT G53 G1 X75 Y200 F12000
+12:42:24 SENT G53 G1 X75 Y221.3 F5000
+12:42:28 SENT M98 P"0:/macros/Coupler - Unlock"
+12:42:32 SENT G53 G1 X75 Y150 F4000
+12:42:35 SENT G53 G1 X278.1 Y123.1 F6000
+12:42:39 SENT G53 G1 X319.6 Y123.1 F5000
+12:42:45 state: idle, tool -1, machine {'X': 319.6, 'Y': 123.1, 'Z': 65.0, 'C': 240.997}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}, endstops [False, False, None, None], heaters ['off', None, 'off', 'fault'] at [31.03, None, 24.46, 26.38]
+12:42:46 frame 017_T1_empty_c.png with the head at X319.6 Y123.1 Z65.0, firmware tool -1; Edwin's check as committed for T1: empty (dock: empty, to head_empty 1.0, to head_with_tool -0.3); (head: empty, to head_empty 1.0, to head_with_tool 0.2); BY CORRELATION: empty (with head_empty +0.93, with head_with_tool +0.06)
+12:43:20 camera: the server's own settings are back, frames 1500x500
+12:43:21 state: idle, tool -1, machine {'X': 319.6, 'Y': 123.1, 'Z': 65.0, 'C': 240.997}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}, endstops [False, False, None, None], heaters ['off', None, 'off', 'fault'] at [30.76, None, 24.48, 26.29]

@@ -838,7 +838,9 @@ def tool_fault(d):
         return None
     return (f"the last pick-up was not confirmed by the camera (global.{toolchanger.TOOL_FAULT_GLOBAL} is set on "
             "the Duet): the tool may be in its dock, on the head or between, and the firmware's idea of it may "
-            f"be wrong. Look at the machine, put the tool in its dock and the firmware right, then: {TOOL_OK}")
+            "be wrong. Look at the machine. If the tool is in its dock, send T-1 P0 (the firmware forgets the tool, "
+            "no macro runs) and never T-1, which would drive the locked pin into the docked tool; if it is on the "
+            f"head and locked, T-1 docks it. Then home, and: {TOOL_OK}")
 
 
 def clear_tool_fault(d):

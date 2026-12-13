@@ -1,0 +1,33 @@
+; Edwin pick-up check rehearsal, PASS: no heating, no extrusion
+G90
+T2
+; toolcheck: T2 should now be on the head, which stands where tpre2.g ends: timelapse.py looks with the corner camera
+M400
+; toolcheck: the globals the job and timelapse.py signal with, made here if the Duet has none
+if !exists(global.toolCheck)
+  global toolCheck = 0
+if !exists(global.toolAsk)
+  global toolAsk = 0
+if !exists(global.toolWant)
+  global toolWant = -1
+if !exists(global.toolSeen)
+  global toolSeen = 0
+if !exists(global.toolOk)
+  global toolOk = 0
+if !exists(global.toolWait)
+  global toolWait = 180000
+if !exists(global.toolFault)
+  global toolFault = 0
+if global.toolCheck > 0
+  set global.toolWant = 2
+  set global.toolAsk = global.toolAsk + 1
+  while global.toolSeen < global.toolAsk && iterations * 100 < global.toolWait
+    G4 P100
+  if global.toolOk < global.toolAsk
+    M568 P2 S0 R0 A0
+    M140 S0
+    set global.toolFault = 1
+    abort "Edwin: T2 was not seen on the head after its pick-up. Job stopped, heaters off, nothing moved. Look at the machine before anything else is sent"
+G4 S2
+T-1 ; the camera has said the tool is on the head
+M400

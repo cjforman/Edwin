@@ -1,0 +1,60 @@
+12:36:10 job edwin_toolcheck_pass_T2.gcode:
+12:36:10     ; Edwin pick-up check rehearsal, PASS: no heating, no extrusion
+12:36:10     G90
+12:36:10     T2
+12:36:10     ; toolcheck: T2 should now be on the head, which stands where tpre2.g ends: timelapse.py looks with the corner camera
+12:36:10     M400
+12:36:10     ; toolcheck: the globals the job and timelapse.py signal with, made here if the Duet has none
+12:36:10     if !exists(global.toolCheck)
+12:36:10       global toolCheck = 0
+12:36:10     if !exists(global.toolAsk)
+12:36:10       global toolAsk = 0
+12:36:10     if !exists(global.toolWant)
+12:36:10       global toolWant = -1
+12:36:10     if !exists(global.toolSeen)
+12:36:10       global toolSeen = 0
+12:36:10     if !exists(global.toolOk)
+12:36:10       global toolOk = 0
+12:36:10     if !exists(global.toolWait)
+12:36:10       global toolWait = 180000
+12:36:10     if !exists(global.toolFault)
+12:36:10       global toolFault = 0
+12:36:10     if global.toolCheck > 0
+12:36:10       set global.toolWant = 2
+12:36:10       set global.toolAsk = global.toolAsk + 1
+12:36:10       while global.toolSeen < global.toolAsk && iterations * 100 < global.toolWait
+12:36:10         G4 P100
+12:36:10       if global.toolOk < global.toolAsk
+12:36:10         M568 P2 S0 R0 A0
+12:36:10         M140 S0
+12:36:10         set global.toolFault = 1
+12:36:10         abort "Edwin: T2 was not seen on the head after its pick-up. Job stopped, heaters off, nothing moved. Look at the machine before anything else is sent"
+12:36:10     G4 S2
+12:36:10     T-1 ; the camera has said the tool is on the head
+12:36:10     M400
+12:36:10 before: idle, tool -1, homed {'X': True, 'Y': True, 'Z': True, 'C': True}
+12:36:10   no Duet on USB: uploading over Wi-Fi with rr_upload
+12:36:10   wifi upload: 1140 B -> 0:/gcodes/edwin_toolcheck_pass_T2.gcode (crc32 760d1930, up to 3 attempts)
+12:36:11 uploaded: {"remote": "0:/gcodes/edwin_toolcheck_pass_T2.gcode", "transport": "wifi", "bytes": 1140, "attempts": 1, "seconds": 0.3, "verified": "size", "crc32": "760d1930", "size": 1140}
+12:36:11   -> set global.toolAsk = 0
+12:36:12   -> set global.toolSeen = 0
+12:36:12   -> set global.toolOk = 0
+12:36:13   -> set global.toolWant = -1
+12:36:14   -> set global.toolWait = 180000
+12:36:15   -> set global.toolFault = 0
+12:36:16   -> set global.toolCheck = 1
+12:36:16 timelapse: C:\Users\User\.conda\envs\printagent\python.exe D:\Source\Edwin\timelapse.py 192.168.1.14 C:/Users/User/AppData/Local/Temp/claude/s/193512345566/scratchpad/tc/e2e_pass\timelapse --park
+12:36:21 timelapse: the print view is in force after 5 s
+12:36:22   -> M32 "0:/gcodes/edwin_toolcheck_pass_T2.gcode"
+12:36:24 start: File 0:/gcodes/edwin_toolcheck_pass_T2.gcode selected for printing
+12:36:24   status processing: toolAsk 0, toolSeen 0, toolOk 0, toolFault 0, toolWant -1
+12:36:26   status processing: toolAsk 1, toolSeen 0, toolOk 0, toolFault 0, toolWant 2
+12:36:26   DUET SAYS: Error: Can't turn heater 3 on while in fault state
+12:36:32   status processing: toolAsk 1, toolSeen 1, toolOk 1, toolFault 0, toolWant 2
+12:36:47   status idle: toolAsk 1, toolSeen 1, toolOk 1, toolFault 0, toolWant 2
+12:36:48   DUET SAYS: Error: Can't turn heater 3 on while in fault state
+Finished printing file 0:/gcodes/edwin_toolcheck_pass_T2.gcode, print time was 0h 0m
+12:36:48   -> set global.toolCheck = 0
+12:36:48 global.toolCheck back to 0
+12:36:49 after: idle, firmware tool -1, head at {'X': 212.5, 'Y': 150.0, 'Z': 65.0, 'C': 240.997}, heaters [('off', 0), (None, None), ('off', 220.0), ('fault', 0)], toolFault 0, toolAsk 1, toolSeen 1, toolOk 1
+12:36:52 timelapse ended with exit code 0

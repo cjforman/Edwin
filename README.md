@@ -263,49 +263,70 @@ size is checked (`"size"` in `frames.jsonl`): one of another size is
 logged at once as `WRONG VIEW`, marked `"wrong_view": true`, left out of
 the movie, and the view is set and checked again for the next frame.
 
-**The pick-up is checked with a frame (2026-12-12; built and tested
-offline, switched off until it has been tried on the printer).** The
-check is off as shipped (`"enabled": false` in `calib/tool_check.json`):
-`agent.py` says `the pick-up of T2 is NOT CHECKED` before every print
-and the job runs as it did before. It is to be switched on once a frame
-from an Edwin job at T2's park, with the tool and without, has been
-judged right. What follows is how it works when it is on. The Duet's `tpre<n>.g` drives into the dock, locks the
-coupler and drives out, and nothing tests the result; the firmware
-reports the tool as selected either way. On 2026-12-12 recorder_v3p ran
-four layers in twenty minutes with T2 still in its dock. SymbolicTM has
-checked its tool changes with the corner camera since 2026-11-07
-(`dock_verify.judge_head`), and `toolcheck.py` is that check for a
-print. After every pick-up the job stands where the macro ends (T2:
-machine X212.5 Y150), adds one to `global.toolAsk` and waits
+**The pick-up is checked with a frame (built 2026-12-12; tried on the
+printer and switched on 2026-12-13).** The Duet's `tpre<n>.g` drives
+into the dock, locks the coupler and drives out, and nothing tests the
+result; the firmware reports the tool as selected either way. On
+2026-12-12 recorder_v3p ran four layers with T2 still in its dock, and
+on 2026-12-13 fit_rings_v3 ran eight. After every pick-up the job stands
+where the tool's macros end, adds one to `global.toolAsk` and waits
 (`toolchanger.pickup_check_code`). `timelapse.py` sees the question,
-checks that the head is at that park, takes one frame of the whole
+checks that the head is at that place, takes one frame of the whole
 sensor (half size, shrunk on the Jetson), and compares the tool's window
-with two reference crops, the head empty and the head with the tool
-(`calib/tool_check.json`, `calib/tool_check/dock<n>/`). Only "with tool"
-passes: the job is told through `global.toolOk` and `global.toolSeen`
-and goes on to heat and wipe. An empty head, a doubtful one, a head that
-is not at the park, no frame, or no answer within 180 s
-(`global.toolWait`) ends the job there: its own lines turn both heaters
-off, set `global.toolFault` and `abort`. Nothing moves, because where
-the tool is, is not known, and the firmware's idea of the tool is left
-as it is for the same reason. `agent.py` then refuses every print until
-someone has looked and run `python agent.py HOST tool-ok`. The frame of
-every check is kept in `<job>/timelapse/toolcheck/`, with a line in
-`toolcheck.jsonl`. The look changes the camera's view to the whole
-sensor and back, so the print view is proved again with a frame
-afterwards. What is not covered: T1 and T3 have no reference pictures,
-so for them the job's wait stays off and the log says `NOT CHECKED`
-before the print; T2's references are SymbolicTM's of
-2026-11-07 and have not been confirmed with a frame from an Edwin print;
-T2's window votes whole, with no room for the park's jitter, so a head a
-millimetre off reads "uncertain" and stops the job; a job in two tools
-does not carry the check yet (`multitool.check_multi` has its own rules
-for what follows a tool change); and a print started from the Duet's own
-page is not checked (the job waits only while `global.toolCheck` is 1,
-which `agent.py` sets around a print whose timelapse is running).
+with two reference crops, the tool in its dock and the tool on the head
+(`calib/tool_check.json`, `calib/tool_check/dock<n>/`). The comparison
+(`toolcheck.judge_head`) is a correlation on the pixels where the two
+references differ, which a brighter, dimmer or moved lamp does not
+change. SymbolicTM's own judge, the mean grey-level distance over the
+whole window, was tried first and called every frame of the printer
+"uncertain" against its references of 2026-11-07, as it did SymbolicTM's
+own frames of three hours before those references: it works within one
+lighting session and not across them. Only "with tool" passes: the job
+is told through `global.toolOk` and `global.toolSeen` and goes on to
+heat and wipe. A tool still in its dock, a doubtful picture (a hand in
+it, the lamp off, the tool askew), a head that is not at its place, no
+frame, or no answer within 180 s (`global.toolWait`) ends the job there:
+its own lines turn both heaters off, set `global.toolFault` and `abort`.
+Nothing moves, because where the tool is, is not known, and the
+firmware's idea of the tool is left as it is for the same reason.
+`agent.py` then refuses every print until someone has looked and run
+`python agent.py HOST tool-ok`. The frame of every check is kept in
+`<job>/timelapse/toolcheck/`, with a line in `toolcheck.jsonl`. The look
+changes the camera's view to the whole sensor and back, so the print
+view is proved again with a frame afterwards; it costs the job about six
+seconds at the park. The head's place is the end of `tpre<n>.g` for T2
+(machine X212.5 Y150) and T3 (X304.5 Y150), and for T1 the end of the
+wipe in `tpost1.g` (X319.6 Y123.1), where two rectangles vote, T1's dock
+and the head. What the rehearsal of 2026-12-13 showed, cold: T1, T2 and
+T3 each picked up and docked, every state judged right (T2 and T3
+against SymbolicTM's references of 2026-11-07 in other light); a job
+that asked with the head empty was stopped by its own `abort` three
+seconds later, heaters off, head where it stood (this Duet has no
+`cancel.g` or `stop.g`); a job that picked T2 up, asked and was answered
+went on and docked it. What is not covered: T1's references are of the
+day itself, so only T2 and T3 have been judged across a change of light,
+and no T1 job has run with the check (its place is read from
+`tpost1.g`); a job in two tools does not carry the check yet
+(`multitool.check_multi` has its own rules for what follows a tool
+change); and a print started from the Duet's own page is not checked
+(the job waits only while `global.toolCheck` is 1, which `agent.py` sets
+around a print whose timelapse is running).
 
-**Changing Edwin.** Edit here, run `python -m pytest tests -q` (106 tests,
-about 50 s; the OpenSCAD, PrusaSlicer and Blender ones skip where those
+**The drop-off is not guarded yet, and that is how one miss becomes
+several (found 2026-12-13).** After a pick-up that missed, the firmware
+still believes it holds the tool. The next `T-1` (every job opens with
+one) then runs `tfree<n>.g` with a bare head and the coupler pin locked:
+the pin is driven into the plate of the tool that sits in the dock, Y
+stalls and is off until the next home, and the tool's locking plate is
+pushed in, after which the pin cannot engage behind it and the next
+pick-up misses or holds the tool unlocked. So after a job that stopped
+itself, or whenever the firmware's tool is in doubt: never send `T-1`
+while the tool is in its dock; send `T-1 P0`, which makes the firmware
+forget the tool and runs no macro, then home. Edwin does not yet look
+before a drop-off; until it does this is the user's to check.
+
+**Changing Edwin.** Edit here, run `python -m pytest tests -q` (229 tests,
+about two minutes; the OpenSCAD, PrusaSlicer and Blender ones skip where those
 are missing), commit, push. The parts folder is never touched by git and
 this repo never holds a part, a credential or the home network's name
 (the Wi-Fi flash log has the SSID redacted).
@@ -722,7 +743,49 @@ estimate (1:46, 13.3 g) in its own folder.
   changed on the Duet: `homez.g`, `homeall.g`, and the
   clearance drafts.
 
-Offline: `python -m pytest tests` (106 tests, about 50 s) covers resets,
+* 2026-12-13: the pick-up check tried on the printer, cold, and switched
+  on (the owner: "Test the head check and tool pick process"). Found
+  first: the fit_rings_v3 print of 11:02 had run eight layers with T2 in
+  its dock, the firmware saying T2 was on the head, and the check as
+  built on the 12th called every frame "uncertain" (13 to 26 grey levels
+  from both of SymbolicTM's references of 2026-11-07, tolerance 5; its
+  own saved frames of three hours before those references read the same,
+  23 of 32). The judge now correlates the frame with each reference on
+  the pixels where the two differ; with it 25 of November's 26 cycle
+  frames of T2 and T3 read right (the other shows a tool in neither
+  place and reads "uncertain") and so did every frame taken today: T2
+  four times in its dock and three on the head (0.88 to 0.93 with the
+  right reference, -0.14 to -0.19 with the other), T3 once round, and T1
+  twice round against references cut today at the end of its wipe
+  (machine X319.6 Y123.1), picked up with `tpre1.g`'s moves sent one by
+  one so that nothing heated. A frame with a hand at the tool read
+  "uncertain". Two jobs of a few lines ran with `timelapse.py`
+  answering: the head empty at T2's park, asked, answered "still in its
+  dock" in 3 s, and the job's own `abort` stopped it with the bed heater
+  off, the head where it stood and `global.toolFault` set; then T2
+  picked up, asked, answered in 6 s, and docked. Sent to the printer
+  besides those: `M140 S0`, `G90`, `G53 G1` moves to the parks, `T-1`,
+  `T-1 P0`, `G28`, `T2`, `T3`, the two coupler macros, and whole-sensor
+  frames from the Jetson, whose own settings were put back. One of those
+  was a mistake: the first `T-1` was sent on the firmware's word with
+  the head bare, and drove the locked pin into T2 in its dock (Y
+  stalled; the owner reset the tool's locking plate and re-homed). That
+  is the fault described above under the drop-off, and Edwin does not
+  guard against it yet. Also seen and not Edwin's to mend: heater 3
+  (T2's) is in fault on the Duet since the morning ("exceeded allowed
+  temperature excursion: target 220 actual 194.8") and no print with T2
+  will heat until it is looked at and reset; the owner saw the drop-off
+  pull T2 a little way out of its dock as the head withdrew, which the
+  frames, taken after it was pushed back, do not show. The same
+  afternoon the first print with the check on (dock_shim_wedge, T2,
+  after the owner had heater 3's fault reset with `M562 P3`): asked at
+  the park, answered "T2 is on the head" (-0.16 and +0.92), the print
+  view proved again four seconds later, and the first layer began at
+  223 C (the owner: "Head pick up is good"). Not done: a T1 job with
+  the check; a job in two tools; the look before a drop-off.
+  Records in `assets/toolcheck_rehearsal_20261213/`.
+
+Offline: `python -m pytest tests` (229 tests, about two minutes) covers resets,
 expired sessions, Wi-Fi uploads with dropped connections, USB, the watch
 loop, the job folders, fit and estimate, the timelapse's layer detection,
 its parks and their signal, the movie (H.264 when ffmpeg is found, late

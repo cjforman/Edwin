@@ -108,20 +108,23 @@ whichever the command wants); a path works too.
    "the print view is in force"; look at `timelapse/view_check.jpg`, which
    must show the bed). If `timelapse.log` says `WRONG VIEW` during a
    print, say so at once: that frame is not of the bed, and the log says
-   whether the view was set again. The pick-up check is switched off
-   until it has been tried on the printer (`calib/tool_check.json`), and
-   while it is the agent log says the pick-up is `NOT CHECKED` before
-   the print: say that before asking for the yes, and watch the first
-   layer's frame for plastic. Once it is on, the job waits after the
+   whether the view was set again. The pick-up check is on since
+   2026-12-13 (`calib/tool_check.json`): the job waits after the
    pick-up until
    `timelapse.py` has seen the tool on the head with the corner camera
    (`timelapse.log`: "T2 is on the head"; the frame is in
-   `timelapse/toolcheck/`). If the log says `TOOL CHECK FAILED` the job
-   has stopped itself with the heaters off and nothing moved: say so at
-   once, show the frame, send nothing to the printer, and leave
-   `python agent.py HOST tool-ok` to the user, who runs it after looking
-   at the machine. T1 has no reference pictures yet and stays
-   `NOT CHECKED` either way. Edwin does not
+   `timelapse/toolcheck/`). If the agent log says the pick-up is
+   `NOT CHECKED`, say that before asking for the yes, and watch the
+   first layer's frame for plastic. If the log says `TOOL CHECK FAILED`
+   the job has stopped itself with the heaters off and nothing moved:
+   say so at once, show the frame, send nothing to the printer, and
+   leave `python agent.py HOST tool-ok` to the user, who runs it after
+   looking at the machine. Never send `T-1` when the tool may be in its
+   dock while the firmware believes it is on the head (after a stopped
+   or cancelled job, look at a frame first): the drop-off macro would
+   drive the locked pin into the docked tool, stall Y and push the
+   tool's locking plate in. `T-1 P0` makes the firmware forget the tool
+   without a macro. Edwin does not
    use the ring light: the room or flood light must be on for the
    pictures. Edwin homes the printer if it is not (refused with a tool
    on the carriage: say so and stop), pictures the bed and stops if it

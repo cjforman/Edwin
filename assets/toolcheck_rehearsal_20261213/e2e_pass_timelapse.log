@@ -1,0 +1,7 @@
+12:36:21 print view in force: camera 1 gives 1600x1200 frames, shown by a frame (view_check.jpg)
+12:36:21 a frame each time the job says the head has arrived at the park (global.frameAt); polling every 0.1 s; the ring is not used
+12:36:32 tool check: pick-up 1, T2 is on the head (window: with_tool (correlation with head_empty -0.18, with head_with_tool +0.93)); frame toolcheck\pickup_0001_T2_with_tool.jpg
+12:36:36 tool check: the print view is set again and a frame shows it (1600x1200)
+12:36:48 z 65.0  12:36:48  25C  idle
+12:36:49 video: C:/Users/User/AppData/Local/Temp/claude/s/193512345566/scratchpad/tc/e2e_pass\timelapse\timelapse.mp4 (1 frames, H.264, plays on phones and WhatsApp)
+12:36:52 restore SymbolicTM camserver settings: {'ok': True, 'id': 1797187009343}

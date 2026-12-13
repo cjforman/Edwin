@@ -1,0 +1,56 @@
+12:33:36 job edwin_toolcheck_miss_T2.gcode:
+12:33:36     ; Edwin pick-up check rehearsal, MISS: the empty head at the park, no heating, no extrusion
+12:33:36     G90
+12:33:36     G53 G1 X212.5 Y150 F6000 ; a pick-up that did not happen
+12:33:36     ; toolcheck: T2 should now be on the head, which stands where tpre2.g ends: timelapse.py looks with the corner camera
+12:33:36     M400
+12:33:36     ; toolcheck: the globals the job and timelapse.py signal with, made here if the Duet has none
+12:33:36     if !exists(global.toolCheck)
+12:33:36       global toolCheck = 0
+12:33:36     if !exists(global.toolAsk)
+12:33:36       global toolAsk = 0
+12:33:36     if !exists(global.toolWant)
+12:33:36       global toolWant = -1
+12:33:36     if !exists(global.toolSeen)
+12:33:36       global toolSeen = 0
+12:33:36     if !exists(global.toolOk)
+12:33:36       global toolOk = 0
+12:33:36     if !exists(global.toolWait)
+12:33:36       global toolWait = 180000
+12:33:36     if !exists(global.toolFault)
+12:33:36       global toolFault = 0
+12:33:36     if global.toolCheck > 0
+12:33:36       set global.toolWant = 2
+12:33:36       set global.toolAsk = global.toolAsk + 1
+12:33:36       while global.toolSeen < global.toolAsk && iterations * 100 < global.toolWait
+12:33:36         G4 P100
+12:33:36       if global.toolOk < global.toolAsk
+12:33:36         M568 P2 S0 R0 A0
+12:33:36         M140 S0
+12:33:36         set global.toolFault = 1
+12:33:36         abort "Edwin: T2 was not seen on the head after its pick-up. Job stopped, heaters off, nothing moved. Look at the machine before anything else is sent"
+12:33:36     G53 G1 X150 Y100 F6000 ; must never run: the job has stopped itself
+12:33:36     M400
+12:33:36 before: idle, tool -1, homed {'X': True, 'Y': True, 'Z': True, 'C': True}
+12:33:36   no Duet on USB: uploading over Wi-Fi with rr_upload
+12:33:36   wifi upload: 1234 B -> 0:/gcodes/edwin_toolcheck_miss_T2.gcode (crc32 a2d73657, up to 3 attempts)
+12:33:36 uploaded: {"remote": "0:/gcodes/edwin_toolcheck_miss_T2.gcode", "transport": "wifi", "bytes": 1234, "attempts": 1, "seconds": 0.3, "verified": "size", "crc32": "a2d73657", "size": 1234}
+12:33:36   -> set global.toolAsk = 0
+12:33:37   -> set global.toolSeen = 0
+12:33:38   -> set global.toolOk = 0
+12:33:39   -> set global.toolWant = -1
+12:33:40   -> set global.toolWait = 180000
+12:33:40   -> set global.toolFault = 0
+12:33:41   -> set global.toolCheck = 1
+12:33:42 timelapse: C:\Users\User\.conda\envs\printagent\python.exe D:\Source\Edwin\timelapse.py 192.168.1.14 C:/Users/User/AppData/Local/Temp/claude/s/193512345566/scratchpad/tc/e2e_miss\timelapse --park
+12:33:47 timelapse: the print view is in force after 5 s
+12:33:47   -> M32 "0:/gcodes/edwin_toolcheck_miss_T2.gcode"
+12:33:49 start: File 0:/gcodes/edwin_toolcheck_miss_T2.gcode selected for printing
+12:33:50   status processing: toolAsk 1, toolSeen 0, toolOk 0, toolFault 0, toolWant 2
+12:33:53   status idle: toolAsk 1, toolSeen 1, toolOk 0, toolFault 1, toolWant 2
+12:33:53   DUET SAYS: Cancelled printing file 0:/gcodes/edwin_toolcheck_miss_T2.gcode, print time was 0h 0m
+Edwin: T2 was not seen on the head after its pick-up. Job stopped, heaters off, nothing moved. Look at the machine before anything else is sent
+12:33:56   -> set global.toolCheck = 0
+12:33:56 global.toolCheck back to 0
+12:33:57 after: idle, firmware tool -1, head at {'X': 212.5, 'Y': 150.0, 'Z': 65.0, 'C': 240.997}, heaters [('off', 0), (None, None), ('off', 220.0), ('fault', 0)], toolFault 1, toolAsk 1, toolSeen 1, toolOk 0
+12:35:51 timelapse ended with exit code 0

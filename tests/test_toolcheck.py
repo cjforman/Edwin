@@ -212,10 +212,33 @@ def _scene(seed, tool):
                                        rng.integers(15, 80)))
         img[y:y + h, x:x + w] = rng.integers(30, 230, 3)
     if tool:
-        img[60:300, 120:260] = (40, 200, 60)
+        _tool(img, 60, 120)
     else:
         img[60:300, 240:340] = (190, 190, 190)       # the docked tool's plate, a gap beside the head
+        img[130:200, 275:300] = (30, 30, 30)         # its keyhole
+        img[230:250, 255:325] = (120, 120, 120)
     return img
+
+
+def _tool(img, y, x):
+    """The tool as it hangs on the head, 240 x 140 px with its top left at (y, x): a body with parts, not a flat block."""
+    img[y:y + 240, x:x + 140] = (40, 200, 60)
+    img[y + 20:y + 90, x + 20:x + 120] = (20, 60, 25)         # the fan
+    cv2.circle(img, (x + 70, y + 160), 40, (220, 230, 220), -1)   # the heatsink's face
+    img[y + 210:y + 230, x + 10:x + 130] = (90, 90, 200)      # the heater block
+    for k in range(4, 240, 12):                               # the heatsink's fins: fine detail, as a real tool has
+        img[y + k:y + k + 5, x + 4:x + 136:2] = (25, 90, 35)
+    for k in range(6, 140, 14):
+        img[y + 100:y + 205, x + k:x + k + 4] = (235, 240, 235)
+    return img
+
+
+def _askew():
+    """The tool half on: out of its dock, hanging 90 px low and 30 px out of place on the head."""
+    img = _scene(1, True)
+    img[60:300, 120:260] = _scene(1, False)[60:300, 120:260]      # what is behind the tool's proper place
+    _tool(img, 150, 150)
+    return img[:340, :350]
 
 
 EMPTY, WITH_TOOL = _scene(1, False), _scene(1, True)
@@ -244,22 +267,35 @@ RECTS = {"head_edge": [2240, 1240, 280, 480], "dock": [2480, 1240, 200, 480]}   
 def test_the_judge_allows_the_lamps_drift_and_with_rectangles_the_parks_jitter():
     assert judge(_frame(WITH_TOOL, gain=1.04)) == "with_tool"
     assert judge(_frame(EMPTY, gain=0.96)) == "empty"
-    # rectangles inside the window are compared at every offset up to 6 px: a head parked a millimetre off
+    # every rectangle, and the whole window too, is compared at every offset up to 6 px: a head parked a millimetre off
     assert judge(_frame(WITH_TOOL, shift=(4, -3)), sub_rects=RECTS) == "with_tool"
     assert judge(_frame(EMPTY, shift=(-5, 5)), sub_rects=RECTS) == "empty"
-    # the whole window, voting alone, has no room to be moved (SymbolicTM's T2 is set up so): the same
-    # millimetre is "uncertain" there, which stops the job; never a pass
-    assert judge(_frame(WITH_TOOL, shift=(4, -3))) == "uncertain"
+    assert judge(_frame(WITH_TOOL, shift=(4, -3))) == "with_tool"
+    assert judge(_frame(EMPTY, shift=(-5, 5))) == "empty"
+
+
+def _lit(crop, gain, slope):
+    """The same scene under another lamp: ``gain`` times as bright, and ``slope`` grey levels brighter from left to right."""
+    ramp = np.linspace(-slope / 2.0, slope / 2.0, crop.shape[1], dtype=np.float32)[None, :, None]
+    return np.clip(crop.astype(np.float32) * gain + ramp, 0, 255).astype(np.uint8)
+
+
+def test_the_judge_holds_when_the_light_changes():
+    # 2026-12-13: against references a month old every frame of the printer was "uncertain" by grey-level distance
+    # (13 to 26 levels from both, tolerance 5), as were SymbolicTM's own frames of three hours before its references
+    for gain, slope in ((0.6, 0), (1.5, 0), (0.8, 60), (1.2, -80)):
+        assert judge(_frame(_lit(WITH_TOOL, gain, slope))) == "with_tool", (gain, slope)
+        assert judge(_frame(_lit(EMPTY, gain, slope))) == "empty", (gain, slope)
 
 
 def test_anything_else_is_uncertain_and_never_a_pass():
-    assert judge(_frame(_scene(7, True))) == "uncertain"            # another scene behind the same tool
     assert judge(_frame(np.zeros_like(EMPTY))) == "uncertain"       # the lamp off
+    assert judge(_frame(np.full_like(EMPTY, 255))) == "uncertain"   # the lamp in the lens
     assert judge(_frame(WITH_TOOL, shift=(40, 0))) == "uncertain"   # the head 8 mm off its park
-    half = WITH_TOOL.copy()
-    half[60:300, 120:260] = EMPTY[60:300, 120:260]
-    half[150:330, 150:290] = (40, 200, 60)                           # the tool hanging low and askew
-    assert judge(_frame(half)) == "uncertain"
+    assert judge(_frame(_askew())) == "uncertain"                    # the tool hanging low and askew
+    hand = WITH_TOOL.copy()
+    cv2.ellipse(hand, (200, 150), (110, 70), 30, 0, 360, (150, 170, 220), -1)   # a hand at the tool (2026-12-13)
+    assert judge(_frame(hand)) == "uncertain"
     assert judge(np.full((600, 800, 3), 70, np.uint8)) == "uncertain"   # the print view's size: no window in it
 
 
@@ -273,18 +309,25 @@ def test_each_rectangle_votes_and_one_dissent_is_uncertain():
     assert state == "uncertain" and {v[0] for v in details.values()} != {"with_tool"}
 
 
-def test_edwins_own_references_for_t2_are_there_and_tell_the_two_states():
-    shipped = toolcheck.load_config()
-    # shipped switched off until the rehearsal on the printer has confirmed the references: nothing is checked
-    assert shipped["enabled"] is False and toolcheck.unchecked_tools([1, 2], shipped) == [1, 2]
-    assert "switched off" in toolcheck.why_unchecked(2, shipped)
-    cfg = dict(shipped, enabled=True)
-    assert toolcheck.checked(cfg, 2) and toolcheck.unchecked_tools([1, 2], cfg) == [1]
-    assert toolcheck.why_unchecked(2, cfg) is None and "no reference pictures of T1" in toolcheck.why_unchecked(1, cfg)
-    empty, with_tool = toolcheck.load_refs(cfg, 2)
+def test_edwins_own_references_are_there_and_tell_the_two_states():
+    cfg = toolcheck.load_config()
+    # on since the rehearsal on the printer of 2026-12-13, with references for the three tools that are picked up
+    assert cfg["enabled"] is True and toolcheck.unchecked_tools([0, 1, 2, 3], cfg) == [0]
+    assert toolcheck.why_unchecked(2, cfg) is None and "no reference pictures of T0" in toolcheck.why_unchecked(0, cfg)
+    off = dict(cfg, enabled=False)
+    assert toolcheck.unchecked_tools([1, 2], off) == [1, 2] and "switched off" in toolcheck.why_unchecked(2, off)
     assert toolcheck.tool_cfg(cfg, 2)["park"] == [212.5, 150.0]     # where the Duet's tpre2.g ends
-    assert toolcheck.judge_frame(cfg, 2, _frame(with_tool))[0] == "with_tool"
-    assert toolcheck.judge_frame(cfg, 2, _frame(empty))[0] == "empty"
+    assert toolcheck.tool_cfg(cfg, 3)["park"] == [304.5, 150.0]     # tpre3.g
+    assert toolcheck.tool_cfg(cfg, 1)["park"] == [319.6, 123.1]     # where tpost1.g ends its wipe, not tpre1.g's X75 Y150
+    for tool in (1, 2, 3):
+        x, y, w, h = (v // DS for v in toolcheck.tool_cfg(cfg, tool)["window"])
+        for ref, state in zip(toolcheck.load_refs(cfg, tool), ("empty", "with_tool")):
+            assert ref.shape[:2] == (h, w)
+            frame = np.full((1232, 1632, 3), 70, np.uint8)
+            frame[y:y + h, x:x + w] = ref
+            assert toolcheck.judge_frame(cfg, tool, frame)[0] == state, (tool, state)
+            dim = np.clip(frame.astype(np.float32) * 0.6, 0, 255).astype(np.uint8)      # the lamp turned down
+            assert toolcheck.judge_frame(cfg, tool, dim)[0] == state, (tool, state, "dim")
     assert toolcheck.load_config(os.path.join(HERE, "no_such.json")) == {}
     assert toolcheck.unchecked_tools([2], {}) == [2]                 # no config: nothing is checked
 
@@ -345,7 +388,7 @@ def cfg(tmp_path):
     cv2.imwrite(str(d / "head_with_tool.png"), WITH_TOOL)
     path = tmp_path / "calib" / "tool_check.json"
     path.write_text(json.dumps({"downscale": 2, "view_wait_s": 12, "tools": {
-        "2": {"park": [212.5, 150.0], "window": WINDOW, "tolerance": 5.0}}}))
+        "2": {"park": [212.5, 150.0], "window": WINDOW}}}))
     return toolcheck.load_config(str(path))
 
 
@@ -377,7 +420,7 @@ def test_a_tool_left_in_its_dock_fails(cfg, tmp_path):
 
 
 def test_a_tool_half_on_fails(cfg, tmp_path):
-    v, said = look(Cam(_scene(9, True)), Printer(), cfg, tmp_path)
+    v, said = look(Cam(_askew()), Printer(), cfg, tmp_path)
     assert not v["ok"] and v["state"] == "uncertain" and "TOOL CHECK FAILED" in said
 
 
@@ -570,7 +613,15 @@ def test_a_tool_that_cannot_be_judged_is_named_before_the_print_and_the_job_does
     assert not fake.globals.get("toolCheck")                         # the job runs as it did before the check
 
 
-def test_as_shipped_the_check_is_off_and_every_print_says_so(fake, capsys):
+def test_as_shipped_the_check_is_on_for_the_tools_with_references(fake, capsys):
+    for tool in (1, 2, 3):
+        assert agent.arm_tool_check(client(fake), tool, {"pickup_checks": 1}, timelapse=True) is True
+        assert fake.globals["toolCheck"] == 1 and "NOT CHECKED" not in capsys.readouterr().out
+
+
+def test_switched_off_in_the_settings_every_print_says_so(fake, capsys, monkeypatch):
+    shipped = toolcheck.load_config()
+    monkeypatch.setattr(toolcheck, "load_config", lambda path=None: dict(shipped, enabled=False))
     assert agent.arm_tool_check(client(fake), 2, {"pickup_checks": 1}, timelapse=True) is False
     out = capsys.readouterr().out
     assert "the pick-up of T2 is NOT CHECKED" in out and "switched off" in out

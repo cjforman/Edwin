@@ -1,0 +1,7 @@
+12:33:46 print view in force: camera 1 gives 1600x1200 frames, shown by a frame (view_check.jpg)
+12:33:46 a frame each time the job says the head has arrived at the park (global.frameAt); polling every 0.1 s; the ring is not used
+12:33:53 TOOL CHECK FAILED: pick-up 1, T2: the head is EMPTY: T2 is still in its dock (window: empty (correlation with head_empty +0.90, with head_with_tool -0.19)); frame toolcheck\pickup_0001_T2_empty.jpg. The job stops itself: heaters off, nothing moved. Look at the machine
+12:33:57 tool check: the print view is set again and a frame shows it (1600x1200)
+12:35:48 z 65.0  12:35:48  25C  idle
+12:35:48 video: C:/Users/User/AppData/Local/Temp/claude/s/193512345566/scratchpad/tc/e2e_miss\timelapse\timelapse.mp4 (1 frames, H.264, plays on phones and WhatsApp)
+12:35:51 restore SymbolicTM camserver settings: {'ok': True, 'id': 1797186948864}

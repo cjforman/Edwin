@@ -1,0 +1,33 @@
+T2  T2_collect_001.png                 shows with_tool                    judged uncertain  to empty  26.3  to with_tool  24.8  <-- WRONG
+T2  T2_collect_003.png                 shows with_tool                    judged with_tool  to empty  12.6  to with_tool   4.9  
+T2  T2_collect_005.png                 shows with_tool                    judged uncertain  to empty  26.0  to with_tool  24.2  <-- WRONG
+T2  T2_collect_007.png                 shows with_tool                    judged uncertain  to empty  25.4  to with_tool  23.5  <-- WRONG
+T2  T2_collect_009.png                 shows with_tool                    judged uncertain  to empty  12.0  to with_tool   5.2  <-- WRONG
+T2  T2_regrip_003.png                  shows with_tool                    judged uncertain  to empty  25.6  to with_tool  24.7  <-- WRONG
+T2  T2_regrip_005.png                  shows with_tool                    judged uncertain  to empty  25.5  to with_tool  24.3  <-- WRONG
+T2  T2_regrip_007.png                  shows with_tool                    judged uncertain  to empty  25.8  to with_tool  24.9  <-- WRONG
+T2  T2_regrip_011.png                  shows with_tool                    judged uncertain  to empty  29.3  to with_tool  27.5  <-- WRONG
+T2  T2_dock_002.png                    shows empty                        judged uncertain  to empty  24.2  to with_tool  31.2  <-- WRONG
+T2  T2_dock_004.png                    shows empty                        judged uncertain  to empty   5.1  to with_tool  13.0  <-- WRONG
+T2  T2_dock_006.png                    shows empty                        judged uncertain  to empty  22.8  to with_tool  30.0  <-- WRONG
+T2  T2_dock_008.png                    shows empty                        judged uncertain  to empty  24.4  to with_tool  31.5  <-- WRONG
+T2  T2_dock_010.png                    shows empty                        judged uncertain  to empty   5.1  to with_tool  12.0  <-- WRONG
+T2  frame_head_with_tool.png           shows with_tool                    judged with_tool  to empty  13.6  to with_tool   0.0  
+T2  frame_head_empty.png               shows empty                        judged empty      to empty   0.0  to with_tool  13.6  
+T2  T2_on_head.png                     shows with_tool (not at the park?) judged uncertain  to empty  33.8  to with_tool  40.7  <-- WRONG
+T3  T3_collect_001.png                 shows with_tool                    judged uncertain  to empty  20.2  to with_tool  18.5  <-- WRONG
+T3  T3_collect_003.png                 shows with_tool                    judged uncertain  to empty  19.6  to with_tool  17.9  <-- WRONG
+T3  T3_collect_005.png                 shows with_tool                    judged with_tool  to empty   7.1  to with_tool   3.5  
+T3  T3_collect_007.png                 shows with_tool                    judged uncertain  to empty  20.6  to with_tool  18.8  <-- WRONG
+T3  T3_collect_009.png                 shows with_tool                    judged uncertain  to empty  20.1  to with_tool  18.4  <-- WRONG
+T3  T3_collect_011.png                 shows with_tool                    judged with_tool  to empty   7.8  to with_tool   4.4  
+T3  T3_dock_002.png                    shows empty                        judged uncertain  to empty  18.2  to with_tool  20.2  <-- WRONG
+T3  T3_dock_004.png                    shows empty                        judged uncertain  to empty  18.4  to with_tool  20.4  <-- WRONG
+T3  T3_dock_006.png                    shows empty                        judged empty      to empty   5.3  to with_tool   8.8  
+T3  T3_dock_008.png                    shows empty                        judged uncertain  to empty  18.8  to with_tool  20.7  <-- WRONG
+T3  T3_dock_010.png                    shows empty                        judged uncertain  to empty  19.0  to with_tool  21.1  <-- WRONG
+T3  T3_dock_012.png                    shows empty                        judged empty      to empty   4.0  to with_tool   7.7  
+T3  frame_head_with_tool.png           shows with_tool                    judged with_tool  to empty   6.9  to with_tool   0.0  
+T3  frame_head_empty.png               shows empty                        judged empty      to empty   0.0  to with_tool   6.9  
+T3  T3_on_head.png                     shows with_tool (not at the park?) judged uncertain  to empty  24.5  to with_tool  26.4  <-- WRONG
+32 frames, 23 judged other than what they show
