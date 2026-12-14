@@ -1,0 +1,3 @@
+dropoff_20261213_132344_T2_in_dock.jpg (1232, 1632) -> in_dock {'window': ('empty', 0.9, -0.2)}
+dropoff_20261213_155630_T2_on_head.jpg (1232, 1632) -> on_head {'window': ('with_tool', -0.02, 0.6)}
+dropoff_20261213_155914_T2_on_head.jpg (1232, 1632) -> on_head {'window': ('with_tool', -0.01, 0.61)}
