@@ -1,0 +1,102 @@
+--- live/tpre1.g	2026-12-13 20:35:33.175756400 -0600
++++ draft/tpre1.g	2026-12-13 20:36:21.181321500 -0600
+@@ -1,11 +1,10 @@
+ ; tpre1.g
+ ; called before tool 1 is selected
++; 2026-12-13: as tpre2.g, with T1's dock position. No temperature is set here any more: the job sets
++; them. (This macro set the bed to 50 C and T1 to 250 C, then 55 C and 220 C through tpu.cfg, then T1 to
++; 220 active and 180 standby, at every pick-up.) TPU's motion settings are kept, at the end.
+ 
+-; get the temperatures warming up
+-M140 T1 S50 ; set bed temp
+-M104 T1 S250 ; set extruder temp
+-
+-; safety turn of mesh and move to globalSafeZ
++; Safety code to get to global safe z with Meshes and transforms turned off. in machine coords
+ M561
+ G90
+ ; Only when the bed is closer than SafeZ: a tall part would be hit if the bed rose into it
+@@ -31,8 +30,9 @@
+ ;Move Out
+ G1 X75.0 Y150 F4000
+ 
+-; Load TPU material profile
+-M98 P"0:/sys/tpu.cfg"
+-
+-; Heat tool to standby or active temp
+-G10 P1 S220 R180            ; Set Tool 1 active=220C standby=180C
++; TPU's settings: the lines of tpu.cfg, without its two temperature lines (M104 S220 T1 and M140 S55)
++M207 S0.8 F1200 Z0                ; Retract 0.8mm @ 20 mm/s, no Z hop
++M572 D1 S0.05                     ; Pressure advance (gentle, tune per filament)
++M566 X300 Y300 Z12 E300           ; Jerk (lower E jerk for TPU)
++M203 X18000 Y18000 Z600 E3000     ; Max speeds (E = 50 mm/s)
++M201 X1000 Y1000 Z100 E300        ; Accelerations (low accel on extruder)
+--- live/tpost1.g	2026-12-13 20:35:33.233730400 -0600
++++ draft/tpost1.g	2026-12-13 20:36:21.507214600 -0600
+@@ -1,13 +1,13 @@
+ ; tpost1.g
+ ; called after tool 1 has been selected
+-
+-; Ensure TPU profile is active
+-M98 P"0:/sys/tpu.cfg"
++; 2026-12-13: tpu.cfg is no longer run here: it sets T1 to 220 C and the bed to 55 C, and its other
++; lines are now in tpre1.g, which has just run. Heating is the job's, as for T2. The TPU prime and the
++; wipe are kept.
+ 
+ ; Wait for tool to reach temperature
+ M116 P1                      ; Wait for Tool 1 temps (nozzle & bed if active)
+ 
+-M106 P4 S0 ; set P4 fan to off. 
++M106 P4 S0 ; set P4 fan to off.
+ 
+ ; Prime a little TPU to clear old material
+ M83                          ; Relative extrusion
+--- live/tfree1.g	2026-12-13 20:35:33.246031200 -0600
++++ draft/tfree1.g	2026-12-13 20:36:21.854722700 -0600
+@@ -1,4 +1,8 @@
+ ; tfree1.g
++; 2026-12-13: as tfree2.g, with T1's dock position: Y homed with the tool on, the seat slowed, a dwell so
++; the dock magnet takes the tool before the coupler opens, a settle, and a creep out of the dock. No
++; temperature is set here any more (it set T1's active temperature to 0 and its standby to 180 at every
++; drop-off). TPU's retract before the dock is kept.
+ ; 2026-11-07: the free macro now ends at the same Y as the collect macro (Y150), the tool's park,
+ ; so the head stands in one place after a collect and after a dock for the corner camera's check.
+ ; called when tool 1 is freed
+@@ -11,28 +15,28 @@
+ if move.axes[2].machinePosition < global.SafeZ
+   G53 G1 Z{global.SafeZ} F1200 ; this is picked to be larger than all tool clearances
+ 
+-
+-;Purge nozzle
+-;M98 P"purge.g"
+-
+ M83                          ; Relative extrusion
+ G1 E-2 F600                  ; Small retract to prevent stringing
+ 
+-; Set tool to standby temp
+-G10 P1 R180 S0               ; Nozzle standby = 180C, active = off
++;Home Y with the tool still on the head (2026-11-07): a stall on the approach leaves the head
++;short of the dock and the tool comes away on the coupler; the home re-finds Y first
++G28 Y
+ 
+ ;Move In
+ G53 G1 X75.0 Y100 F50000
+ G53 G1 X75.0 Y150 F50000
+-G53 G1 X75.0 Y200 F50000 
+-G53 G1 X75.0 Y221.3 F5000 ;incremeted closer by 0.3
++G53 G1 X75.0 Y200 F50000
++G53 G1 X75.0 Y221.3 F2000   ; seat slowly (was F5000); incremeted closer by 0.3
++M400
++G4 P750                        ; let the dock magnet take the tool before the coupler opens
+ 
+ ;Open Coupler
+ M98 P"0:/macros/Coupler - Unlock"
++G4 P500                        ; settle after the coupler opens
+ 
+ ;fan off
+ M106 P4 S0
+ 
+ ;Move Out
++G53 G1 X75.0 Y212.3 F300         ; creep out of the dock
+ G53 G1 X75.0 Y150 F4000   ; 2026-11-07: slow, like the collect macro, so the gantry has stopped ringing when the camera judges the park
+-

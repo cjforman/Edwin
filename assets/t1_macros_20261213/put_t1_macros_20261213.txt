@@ -1,0 +1,18 @@
+tpre1.g
+  written and read back the same: 0:/sys/tpre1_before_20261213.g (904 bytes, crc32 f165cacb)
+  written and read back the same: 0:/sys/tpre1_new_20261213.g (1454 bytes, crc32 2d3a12e2)
+  rr_move onto 0:/sys/tpre1.g: {'err': 0}; now 1454 bytes, IS the new file
+  left over temporary file: False
+tpost1.g
+  written and read back the same: 0:/sys/tpost1_before_20261213.g (575 bytes, crc32 ed52878a)
+  written and read back the same: 0:/sys/tpost1_new_20261213.g (740 bytes, crc32 49684675)
+  rr_move onto 0:/sys/tpost1.g: {'err': 0}; now 740 bytes, IS the new file
+  left over temporary file: False
+tfree1.g
+  written and read back the same: 0:/sys/tfree1_before_20261213.g (1154 bytes, crc32 41cae0f4)
+  written and read back the same: 0:/sys/tfree1_new_20261213.g (1820 bytes, crc32 5492d30f)
+  rr_move onto 0:/sys/tfree1.g: {'err': 0}; now 1820 bytes, IS the new file
+  left over temporary file: False
+park_guarded: {0: True, 1: True, 2: True, 3: True}
+status: idle currentTool: -1
+{"requests": 32, "retries": 0, "reconnects": 0}

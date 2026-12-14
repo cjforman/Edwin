@@ -910,7 +910,28 @@ estimate (1:46, 13.3 g) in its own folder.
   homed, and a home probes the bed. Not done: a T1 job with the
   check; a job in two tools; the guard for T0 and for a tool on the head
   away from its park; a guard seen to stop a real print.
-  Records in `assets/toolcheck_rehearsal_20261213/`.
+  Records in `assets/toolcheck_rehearsal_20261213/` and
+  `assets/dropoff_guard_20261213/`. That evening, on the owner's "Make
+  the t1 and t2 pick ups and drop offs the same - using T2 as the
+  model", "keeping anything that is specific to TPU in the T1", and
+  "Yes, upload them" after seeing the drafts, T1's three macros on the
+  Duet were replaced (the old ones are on the card as
+  `tpre1_before_20261213.g`, `tpost1_before_20261213.g` and
+  `tfree1_before_20261213.g`; no G-code was sent). `tpre1.g` no longer
+  sets the bed and T1's temperatures and no longer runs `tpu.cfg`, which
+  sets them too; that file's five other lines (retraction, pressure
+  advance, jerk, speeds, accelerations) are now in `tpre1.g`.
+  `tpost1.g` no longer runs `tpu.cfg`; it still waits for T1, switches
+  its fan off, primes 2 mm and wipes, ending where it did, so T1's
+  reference pictures stand. `tfree1.g` no longer sets T1's temperatures
+  and docks as `tfree2.g` does: Y homed with the tool on, the seat at
+  F2000, 0.75 s for the dock magnet, 0.5 s after the coupler opens, a
+  creep out at F300; it keeps TPU's 2 mm retract, T1's dock position
+  (X75, Y221.3) and T1's fan. So a T1 pick-up heats nothing and a job
+  must set T1's and the bed's temperatures itself, as Edwin's jobs do;
+  a cold pick-up's prime is refused by the firmware and its wipe still
+  runs. Not run on the printer since the change. `tpu.cfg` itself is
+  unchanged. Records in `assets/t1_macros_20261213/`.
 
 Offline: `python -m pytest tests` (271 tests, about two and a half minutes) covers resets,
 expired sessions, Wi-Fi uploads with dropped connections, USB, the watch
