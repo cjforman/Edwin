@@ -1,0 +1,14 @@
+--- x_clear/live/tfree1.g	2026-12-13 21:00:43.928156900 -0600
++++ x_clear/draft/tfree1.g	2026-12-13 21:00:43.975639700 -0600
+@@ -18,6 +18,11 @@
+ M83                          ; Relative extrusion
+ G1 E-2 F600                  ; Small retract to prevent stringing
+ 
++;Away from the right-hand side before the Y home (2026-12-13): from the wipe position (machine X319.6)
++;the home drags T1's fan along the belt. Tried twice by hand from there, to X150, before it was put here
++if move.axes[0].machinePosition > 200
++  G53 G1 X150 F6000
++
+ ;Home Y with the tool still on the head (2026-11-07): a stall on the approach leaves the head
+ ;short of the dock and the tool comes away on the coupler; the home re-finds Y first
+ G28 Y

@@ -1,0 +1,91 @@
+20:51:19 T2, cycles 1 to 1: printer idle, firmware tool -1, machine {'X': 212.5, 'Y': 150.0, 'Z': 65.0, 'C': 240.997}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}
+20:51:19 SENT G53 G1 X212.5 Y150 F6000
+20:51:26 camera: whole-sensor view in force after 1 try, frames 1632x1232
+20:51:29 before: T2 reads in_dock {'window': ['empty', 0.88, -0.18]}; frame 205129_T2_before.jpg
+20:51:29 SENT T2
+20:51:38 cycle 1 pick-up: with_tool {'window': ['with_tool', -0.17, 0.89]}; head X212.5 Y150.0, firmware tool 2; frame 205138_T2_c01_pick.jpg
+20:51:38 SENT T-1
+20:51:56 cycle 1 drop-off: in_dock {'window': ['empty', 0.89, -0.16]}; head X212.5 Y150.0, firmware tool -1; frame 205156_T2_c01_drop.jpg
+20:51:56 cycle 1: pass (1 passed, 0 failed so far)
+20:51:56 T2: done, 1 passed, 0 failed of 1
+20:51:56 T2: 1 passed, 0 failed when this run ended
+20:51:59 camera: the server's own settings sent back
+20:52:15 T2, cycles 2 to 10: printer idle, firmware tool -1, machine {'X': 212.5, 'Y': 150.0, 'Z': 65.0, 'C': 240.997}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}
+20:52:15 SENT G53 G1 X212.5 Y150 F6000
+20:52:22 camera: whole-sensor view in force after 1 try, frames 1632x1232
+20:52:25 before: T2 reads in_dock {'window': ['empty', 0.89, -0.19]}; frame 205225_T2_before.jpg
+20:52:25 SENT T2
+20:52:34 cycle 2 pick-up: with_tool {'window': ['with_tool', -0.15, 0.89]}; head X212.5 Y150.0, firmware tool 2; frame 205234_T2_c02_pick.jpg
+20:52:35 SENT T-1
+20:52:52 cycle 2 drop-off: in_dock {'window': ['empty', 0.88, -0.16]}; head X212.5 Y150.0, firmware tool -1; frame 205252_T2_c02_drop.jpg
+20:52:52 cycle 2: pass (1 passed, 0 failed so far)
+20:52:52 SENT T2
+20:53:01 cycle 3 pick-up: with_tool {'window': ['with_tool', -0.17, 0.9]}; head X212.5 Y150.0, firmware tool 2; frame 205301_T2_c03_pick.jpg
+20:53:02 SENT T-1
+20:53:19 cycle 3 drop-off: in_dock {'window': ['empty', 0.88, -0.16]}; head X212.5 Y150.0, firmware tool -1; frame 205319_T2_c03_drop.jpg
+20:53:19 cycle 3: pass (2 passed, 0 failed so far)
+20:53:20 SENT T2
+20:53:28 cycle 4 pick-up: with_tool {'window': ['with_tool', -0.16, 0.89]}; head X212.5 Y150.0, firmware tool 2; frame 205328_T2_c04_pick.jpg
+20:53:28 SENT T-1
+20:53:46 cycle 4 drop-off: in_dock {'window': ['empty', 0.88, -0.19]}; head X212.5 Y150.0, firmware tool -1; frame 205346_T2_c04_drop.jpg
+20:53:46 cycle 4: pass (3 passed, 0 failed so far)
+20:53:46 SENT T2
+20:53:55 cycle 5 pick-up: with_tool {'window': ['with_tool', -0.17, 0.89]}; head X212.5 Y150.0, firmware tool 2; frame 205355_T2_c05_pick.jpg
+20:53:55 SENT T-1
+20:54:12 cycle 5 drop-off: in_dock {'window': ['empty', 0.89, -0.19]}; head X212.5 Y150.0, firmware tool -1; frame 205412_T2_c05_drop.jpg
+20:54:12 cycle 5: pass (4 passed, 0 failed so far)
+20:54:12 SENT T2
+20:54:21 cycle 6 pick-up: with_tool {'window': ['with_tool', -0.16, 0.89]}; head X212.5 Y150.0, firmware tool 2; frame 205421_T2_c06_pick.jpg
+20:54:21 SENT T-1
+20:54:38 cycle 6 drop-off: in_dock {'window': ['empty', 0.88, -0.17]}; head X212.5 Y150.0, firmware tool -1; frame 205438_T2_c06_drop.jpg
+20:54:38 cycle 6: pass (5 passed, 0 failed so far)
+20:54:38 SENT T2
+20:54:47 cycle 7 pick-up: with_tool {'window': ['with_tool', -0.17, 0.89]}; head X212.5 Y150.0, firmware tool 2; frame 205447_T2_c07_pick.jpg
+20:54:48 SENT T-1
+20:55:05 cycle 7 drop-off: in_dock {'window': ['empty', 0.88, -0.19]}; head X212.5 Y150.0, firmware tool -1; frame 205505_T2_c07_drop.jpg
+20:55:05 cycle 7: pass (6 passed, 0 failed so far)
+20:55:05 SENT T2
+20:55:14 cycle 8 pick-up: with_tool {'window': ['with_tool', -0.16, 0.89]}; head X212.5 Y150.0, firmware tool 2; frame 205514_T2_c08_pick.jpg
+20:55:14 SENT T-1
+20:55:32 cycle 8 drop-off: in_dock {'window': ['empty', 0.89, -0.17]}; head X212.5 Y150.0, firmware tool -1; frame 205532_T2_c08_drop.jpg
+20:55:32 cycle 8: pass (7 passed, 0 failed so far)
+20:55:32 SENT T2
+20:55:41 cycle 9 pick-up: with_tool {'window': ['with_tool', -0.17, 0.89]}; head X212.5 Y150.0, firmware tool 2; frame 205540_T2_c09_pick.jpg
+20:55:41 SENT T-1
+20:55:58 cycle 9 drop-off: in_dock {'window': ['empty', 0.87, -0.18]}; head X212.5 Y150.0, firmware tool -1; frame 205558_T2_c09_drop.jpg
+20:55:58 cycle 9: pass (8 passed, 0 failed so far)
+20:55:58 SENT T2
+20:56:07 cycle 10 pick-up: with_tool {'window': ['with_tool', -0.16, 0.89]}; head X212.5 Y150.0, firmware tool 2; frame 205607_T2_c10_pick.jpg
+20:56:07 SENT T-1
+20:56:25 cycle 10 drop-off: in_dock {'window': ['empty', 0.88, -0.15]}; head X212.5 Y150.0, firmware tool -1; frame 205625_T2_c10_drop.jpg
+20:56:25 cycle 10: pass (9 passed, 0 failed so far)
+20:56:25 T2: done, 9 passed, 0 failed of 9
+20:56:25 T2: 9 passed, 0 failed when this run ended
+20:56:28 camera: the server's own settings sent back
+20:56:48 T1, cycles 1 to 1: printer idle, firmware tool -1, machine {'X': 212.5, 'Y': 150.0, 'Z': 65.0, 'C': 240.997}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}
+20:56:48 SENT G53 G1 X75 Y150 F6000
+20:56:56 camera: whole-sensor view in force after 1 try, frames 1632x1232
+20:56:58 before: T1 reads in_dock {'dock': ['empty', 0.95, -0.25], 'head': ['error', 0.3, 0.17], 'dock_alone': ['empty', 0.95, -0.25]}; frame 205658_T1_before.jpg
+20:56:59 SENT T1
+20:57:10    reply: Warning: Tool 1 was not driven because its heater temperatures were not high enough or it has a heater fault
+Warning: Tool 1 was not driven because its heater temperatures were not high enough or it has a heater fault
+20:57:13 cycle 1 pick-up: with_tool {'dock': ['with_tool', -0.44, 1.0], 'head': ['with_tool', 0.13, 0.88]}; head X319.6 Y123.1, firmware tool 1; frame 205712_T1_c01_pick.jpg
+20:57:13 SENT G53 G1 X150 F6000
+20:57:16 SENT T-1
+20:57:32    reply: Warning: Tool 1 was not driven because its heater temperatures were not high enough or it has a heater fault
+20:57:35 cycle 1 drop-off: in_dock {'dock': ['empty', 0.91, -0.24], 'head': ['error', 0.28, 0.19], 'dock_alone': ['empty', 0.91, -0.24]}; head X75.0 Y150.0, firmware tool -1; frame 205734_T1_c01_drop.jpg
+20:57:35 cycle 1: pass (1 passed, 0 failed so far)
+20:57:35 T1: done, 1 passed, 0 failed of 1
+20:57:35 T1: 1 passed, 0 failed when this run ended
+20:57:38 camera: the server's own settings sent back
+SENT G10 P1 R0 S0 '\n'
+heater 2: standby 123.43 active 0 standby 0 | T1 active [0] standby [0]
+20:58:12 T1, cycles 2 to 10: printer idle, firmware tool -1, machine {'X': 75.0, 'Y': 150.0, 'Z': 65.0, 'C': 240.997}, homed {'X': True, 'Y': True, 'Z': True, 'C': True}
+20:58:12 SENT G53 G1 X75 Y150 F6000
+20:58:19 camera: whole-sensor view in force after 1 try, frames 1632x1232
+20:58:22 before: T1 reads in_dock {'dock': ['empty', 0.91, -0.29], 'head': ['error', 0.27, 0.2], 'dock_alone': ['empty', 0.91, -0.29]}; frame 205822_T1_before.jpg
+20:58:22 SENT T1
+20:58:33    reply: Warning: Tool 1 was not driven because its heater temperatures were not high enough or it has a heater fault
+20:58:36 cycle 2 pick-up: with_tool {'dock': ['with_tool', -0.45, 1.0], 'head': ['with_tool', 0.15, 0.84]}; head X319.6 Y123.1, firmware tool 1; frame 205835_T1_c02_pick.jpg
+20:58:36 SENT G53 G1 X150 F6000
+20:58:39 SENT T-1

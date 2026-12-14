@@ -60,9 +60,14 @@ try:
             raise SystemExit(f"{name}: the draft has lost the SafeZ guard: nothing written")
         print(name)
         st = d.model("state", "d99vn")
-        if st.get("status") != "idle" or st.get("currentTool") not in (None, -1):
-            raise SystemExit(f"printer is {st.get('status')} with tool {st.get('currentTool')}: needs idle and no "
-                             f"tool selected; {name} not written")
+        for _ in range(int(os.environ.get("PUT_WAIT_S", "0")) // 2):       # the owner may be working the machine
+            if st.get("status") == "idle" and st.get("currentTool") != 1:
+                break
+            time.sleep(2)
+            st = d.model("state", "d99vn")
+        if st.get("status") != "idle" or st.get("currentTool") == 1:        # any tool but T1 may be on the head
+            raise SystemExit(f"printer is {st.get('status')} with tool {st.get('currentTool')}: needs idle and T1 "
+                             f"not selected; {name} not written")
         if d.download("0:/sys/" + name) != old:
             raise SystemExit(f"0:/sys/{name} is no longer the file in {live_dir}: not written")
         put(d, f"0:/sys/{stem}_before_{stamp}.g", old)

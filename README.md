@@ -931,7 +931,21 @@ estimate (1:46, 13.3 g) in its own folder.
   must set T1's and the bed's temperatures itself, as Edwin's jobs do;
   a cold pick-up's prime is refused by the firmware and its wipe still
   runs. Not run on the printer since the change. `tpu.cfg` itself is
-  unchanged. Records in `assets/t1_macros_20261213/`.
+  unchanged. Records in `assets/t1_macros_20261213/`. Then a cycle test
+  on the owner's word, cold, each pick-up and drop-off judged by the
+  corner camera: T2 ten of ten (on the head 0.89 to 0.90, in its dock
+  0.87 to 0.89 every time), T1 two of two with its new macros, the head
+  moved to machine X150 before each T1 drop-off because the Y home from
+  the wipe position drags T1's fan along the belt; the owner stopped the test there, so T3 and T0
+  were not run. T1 still held a standby of 180 C from the old macros and
+  began to heat when it was dropped off; `G10 P1 R0 S0` zeroed it.
+  Results and analysis in `assets/tool_cycles_20261213/RESULTS.md`.
+  After the test, on the owner's "Yes, add it", `tfree1.g` got that
+  move itself: before its Y home, when the head is right of machine
+  X200, `G53 G1 X150 F6000` (the old file is on the card as
+  `tfree1_before_20261213b.g`; the condition was tried on the Duet with
+  an `echo`; the macro has not run since). Records in
+  `assets/t1_macros_20261213/x_clear/`.
 
 Offline: `python -m pytest tests` (271 tests, about two and a half minutes) covers resets,
 expired sessions, Wi-Fi uploads with dropped connections, USB, the watch

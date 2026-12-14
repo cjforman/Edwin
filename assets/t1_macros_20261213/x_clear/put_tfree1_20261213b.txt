@@ -1,0 +1,8 @@
+tfree1.g
+  written and read back the same: 0:/sys/tfree1_before_20261213b.g (1820 bytes, crc32 5492d30f)
+  written and read back the same: 0:/sys/tfree1_new_20261213b.g (2087 bytes, crc32 0b24eb02)
+  rr_move onto 0:/sys/tfree1.g: {'err': 0}; now 2087 bytes, IS the new file
+  left over temporary file: False
+park_guarded: {0: True, 1: True, 2: True, 3: True}
+status: idle currentTool: 3
+{"requests": 18, "retries": 0, "reconnects": 0}
