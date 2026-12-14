@@ -671,3 +671,384 @@ def test_print_job_says_so_when_the_job_stopped_itself_and_refuses_the_next_prin
     fake.status = "idle"                                                    # the stopped job has ended
     _print(fake, sample, monkeypatch, tmp_path, lambda d, poll=3.0: "idle")
     assert any(g.startswith("M32") for g in fake.gcode_log[sent:])
+
+
+# --- before a drop-off on the firmware's word ---------------------------------------------------------------
+#
+# 2026-12-13: after a pick-up that missed, the firmware still said T2 was selected; the next T-1 ran tfree2.g
+# with a bare head and the pin locked, and drove it into T2 in its dock (Y stalled, the tool's locking plate
+# was pushed in, and the pick-ups after that missed too).
+
+def dropoff(cfg, tmp_path, crop, at=(212.5, 150.0), tool=2, frame=None):
+    said, looks = [], []
+
+    def see(cfg, say=print):
+        looks.append(1)
+        return _frame(crop) if frame is None else frame
+    v = toolcheck.check_dropoff(Printer(at), cfg, tool, str(tmp_path / "job"), said.append, look=see)
+    return v, looks
+
+
+def test_a_tool_seen_in_its_dock_is_in_its_dock_wherever_the_head_stands(cfg, tmp_path):
+    for at in ((212.5, 150.0), (100.0, 40.0), (319.6, 123.1)):
+        v, _ = dropoff(cfg, tmp_path, EMPTY, at=at)
+        assert v["state"] == "in_dock" and "T2 is in its dock, not on the head" in v["why"], at
+    assert cv2.imread(str(tmp_path / "job" / v["frame"])).shape[:2] == (1232, 1632)     # the frame is kept,
+    lines = (tmp_path / "job" / toolcheck.DROPOFF_RECORD).read_text().splitlines()      # and a line for each look
+    assert len(lines) == 3 and json.loads(lines[-1])["state"] == "in_dock"
+
+
+def test_a_tool_on_the_head_counts_only_with_the_head_at_its_park(cfg, tmp_path):
+    v, _ = dropoff(cfg, tmp_path, WITH_TOOL)
+    assert v["state"] == "on_head" and v["at_park"] is True
+    v, _ = dropoff(cfg, tmp_path, WITH_TOOL, at=(100.0, 40.0))       # the same picture, the head said to be elsewhere
+    assert v["state"] == "uncertain" and "the head is not at T2's park X212.5 Y150" in v["why"]
+
+
+def test_a_doubtful_picture_or_none_is_never_in_dock_and_never_on_head(cfg, tmp_path):
+    for crop in (_askew(), np.zeros_like(EMPTY), np.full_like(EMPTY, 255)):
+        v, _ = dropoff(cfg, tmp_path, crop)
+        assert v["state"] == "uncertain" and "neither clearly on the head nor clearly in its dock" in v["why"]
+
+    def no_camera(cfg, say=print):
+        raise TimeoutError("no frame within 30 s")
+    v = toolcheck.check_dropoff(Printer(), cfg, 2, str(tmp_path / "job"), lambda s: None, look=no_camera)
+    assert v["state"] == "no_frame" and "no frame from the corner camera" in v["why"] and v["frame"] is None
+
+
+def test_a_tool_without_references_is_not_looked_at(cfg, tmp_path):
+    v, looks = dropoff(cfg, tmp_path, EMPTY, tool=0)
+    assert v["state"] == "unchecked" and "no reference pictures of T0" in v["why"] and looks == []
+
+
+def test_t1s_dock_rectangle_alone_says_that_t1_is_in_its_dock():
+    shipped = toolcheck.load_config()
+    t = toolcheck.tool_cfg(shipped, 1)
+    x, y, w, h = (v // DS for v in t["window"])
+    hx, hy, hw, hh = (v // DS for v in t["sub_rects"]["head"])
+    empty, with_tool = toolcheck.load_refs(shipped, 1)
+
+    def frame(ref, head_elsewhere):
+        f = np.full((1232, 1632, 3), 70, np.uint8)
+        f[y:y + h, x:x + w] = ref
+        if head_elsewhere:                                          # what stands where T1's wipe ends: not the head
+            f[hy:hy + hh, hx:hx + hw] = np.random.default_rng(1).integers(40, 120, (hh, hw, 3), dtype=np.uint8)
+        return f
+    assert toolcheck.judge_frame(shipped, 1, frame(empty, True))[0] == "uncertain"      # the pick-up check's rule
+    assert toolcheck.judge_dropoff(shipped, 1, frame(empty, True), parked=False)[0] == "in_dock"
+    assert toolcheck.judge_dropoff(shipped, 1, frame(empty, False), parked=True)[0] == "in_dock"
+    assert toolcheck.judge_dropoff(shipped, 1, frame(with_tool, False), parked=True)[0] == "on_head"
+    # T1's dock seen vacant, the head not at its park: the tool is out of its dock, which is all a drop-off needs
+    assert toolcheck.judge_dropoff(shipped, 1, frame(with_tool, False), parked=False)[0] == "out_of_dock"
+    assert toolcheck.judge_dropoff(shipped, 1, frame(with_tool, True), parked=False)[0] == "out_of_dock"
+    assert toolcheck.dock_state(shipped, 1, frame(empty, True))[0] == "docked"
+    assert toolcheck.dock_state(shipped, 2, frame(empty, True))[0] is None           # T2 has no dock rectangle
+
+
+def _seen(monkeypatch, state, why="said by the test", tool=2):
+    """The camera's verdict for the guard, without a camera; the calls are counted."""
+    calls = []
+
+    def check_dropoff(d, cfg, tool_, out_dir, say, **kw):
+        calls.append(tool_)
+        return {"tool": tool_, "state": state, "why": why, "frame": None, "at_park": state == "on_head"}
+    monkeypatch.setattr(toolcheck, "check_dropoff", check_dropoff)
+    return calls
+
+
+def test_with_no_tool_selected_the_guard_does_not_look_and_sends_nothing(fake, monkeypatch, capsys):
+    calls = _seen(monkeypatch, "in_dock")
+    assert agent.dropoff_guard(client(fake)) is None
+    assert calls == [] and fake.gcode_log == [] and "moves nothing" in capsys.readouterr().out
+
+
+def test_a_selected_tool_seen_in_its_dock_is_forgotten_with_t_minus_one_p0_and_never_dropped_off(fake, monkeypatch,
+                                                                                               capsys):
+    fake.current_tool = 2
+    _seen(monkeypatch, "in_dock", "T2 is in its dock, not on the head")
+    v = agent.dropoff_guard(client(fake))
+    assert v["state"] == "in_dock" and fake.gcode_log == ["T-1 P0"] and fake.current_tool == -1
+    out = capsys.readouterr().out
+    assert "DROP-OFF GUARD" in out and "Sending T-1 P0" in out
+
+
+def test_a_selected_tool_seen_on_the_head_is_left_to_the_jobs_own_drop_off(fake, monkeypatch, capsys):
+    fake.current_tool = 2
+    _seen(monkeypatch, "on_head", "T2 is on the head at its park")
+    assert agent.dropoff_guard(client(fake))["state"] == "on_head"
+    assert fake.gcode_log == [] and fake.current_tool == 2 and "The job's opening T-1 docks it" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("state", ["uncertain", "no_frame"])
+def test_a_selected_tool_the_camera_cannot_place_stops_everything_and_sends_nothing(fake, monkeypatch, state):
+    fake.current_tool = 2
+    _seen(monkeypatch, state)
+    with pytest.raises(SystemExit, match="Nothing was sent and no print starts"):
+        agent.dropoff_guard(client(fake))
+    assert fake.gcode_log == [] and fake.current_tool == 2
+
+
+def test_a_tool_the_camera_cannot_judge_is_said_in_capitals_and_goes_on_as_before(fake, monkeypatch, capsys):
+    fake.current_tool = 0                                           # the camera tool: no reference pictures
+    _seen(monkeypatch, "unchecked", "there are no reference pictures of T0")
+    assert agent.dropoff_guard(client(fake))["state"] == "unchecked"
+    assert fake.gcode_log == [] and "DROP-OFF NOT GUARDED" in capsys.readouterr().out
+
+
+def test_if_the_firmware_keeps_the_tool_after_t_minus_one_p0_nothing_starts(fake, monkeypatch):
+    fake.current_tool = 2
+    _seen(monkeypatch, "in_dock")
+    d = client(fake)
+    monkeypatch.setattr(d, "gcode", lambda code, wait_reply=2.0: fake.gcode_log.append(code))   # sent, not obeyed
+    with pytest.raises(SystemExit, match="still says T2 is selected"):
+        agent.dropoff_guard(d)
+
+
+def test_print_job_looks_before_it_homes_and_long_before_the_jobs_t_minus_one(fake, sample, monkeypatch, tmp_path,
+                                                                             switched_on):
+    fake.current_tool, fake.homed = 2, False        # as after the airborne print of 2026-12-13, then motors off
+    calls = _seen(monkeypatch, "in_dock")
+    _print(fake, sample, monkeypatch, tmp_path, lambda d, poll=3.0: "idle")
+    log = fake.gcode_log
+    p0, g28 = log.index("T-1 P0"), log.index("G28")
+    m32 = next(i for i, g in enumerate(log) if g.startswith("M32"))
+    assert calls == [2] and p0 < g28 < m32
+
+
+def test_print_job_starts_nothing_when_the_camera_cannot_place_the_selected_tool(fake, sample, monkeypatch, tmp_path,
+                                                                                switched_on):
+    fake.current_tool, fake.homed = 2, False
+    _seen(monkeypatch, "uncertain")
+    with pytest.raises(SystemExit, match="drop-off guard"):
+        _print(fake, sample, monkeypatch, tmp_path, lambda d, poll=3.0: "idle")
+    assert not any(g.startswith(("M32", "G28", "T-1")) for g in fake.gcode_log)
+
+
+# --- taking the reference pictures ----------------------------------------------------------------------------
+
+class Standing(Printer):
+    """The printer as take_reference asks about it: idle or not, the firmware's tool, the head's place."""
+    def __init__(self, at=(212.5, 150.0), tool=-1, status="idle"):
+        super().__init__(at)
+        self.tool, self.state = tool, status
+
+    def status(self):
+        return {"status": self.state, "current_tool": self.tool, "homed": {a: True for a in "XYZ"}}
+
+
+def reference(cfg, tmp_path, printer, state, crop, **kw):
+    return toolcheck.take_reference(printer, cfg, 2, state, say=lambda s: None, look=lambda cfg, say=print: _frame(crop),
+                                    frames_dir=str(tmp_path / "frames"), **kw)
+
+
+def test_a_reference_is_cut_from_the_window_and_the_whole_frame_is_kept_outside_the_repo(cfg, tmp_path):
+    os.remove(toolcheck.reference_path(cfg, 2, "with_tool"))        # T2 with one picture only: nothing to judge by yet
+    r = reference(cfg, tmp_path, Standing(tool=2), "with_tool", WITH_TOOL)
+    assert r["written"] == toolcheck.reference_path(cfg, 2, "with_tool") and r["was"] is None
+    assert np.array_equal(cv2.imread(r["written"]), WITH_TOOL)       # the window's pixels, as the judge will cut them
+    assert r["frame"].startswith(str(tmp_path / "frames")) and cv2.imread(r["frame"]).shape[:2] == (1232, 1632)
+    assert toolcheck.judge_frame(cfg, 2, _frame(WITH_TOOL))[0] == "with_tool"            # and the pair works again
+
+
+@pytest.mark.parametrize("printer, state, why", [
+    (Standing(status="processing"), "empty", "not idle"),
+    (Standing(tool=2), "empty", "needs no tool selected and the head bare"),
+    (Standing(tool=-1), "with_tool", "needs T2 selected and on the head"),
+    (Standing(at=(150.0, -49.0)), "empty", "not at T2's park X212.5 Y150"),
+])
+def test_no_reference_is_taken_of_a_machine_that_does_not_stand_as_the_state_says(cfg, tmp_path, printer, state, why):
+    before = cv2.imread(toolcheck.reference_path(cfg, 2, state))
+    with pytest.raises(ValueError, match=why):
+        reference(cfg, tmp_path, printer, state, EMPTY)
+    assert np.array_equal(cv2.imread(toolcheck.reference_path(cfg, 2, state)), before)
+    assert not (tmp_path / "frames").exists()
+
+
+def test_a_frame_the_present_references_read_as_the_other_state_is_not_written_unless_forced(cfg, tmp_path):
+    with pytest.raises(ValueError, match="read this frame as 'with_tool', not 'empty'"):
+        reference(cfg, tmp_path, Standing(), "empty", WITH_TOOL)     # the tool is on the head, whatever the firmware says
+    assert np.array_equal(cv2.imread(toolcheck.reference_path(cfg, 2, "empty")), EMPTY)
+    assert reference(cfg, tmp_path, Standing(), "empty", EMPTY)["was"] == "empty"
+    assert reference(cfg, tmp_path, Standing(), "empty", WITH_TOOL, force=True)["was"] == "with_tool"
+
+
+def test_a_tool_needs_its_park_and_window_before_a_reference_and_a_state_that_exists(cfg, tmp_path):
+    with pytest.raises(ValueError, match='T0 has no "park" and "window"'):
+        toolcheck.take_reference(Standing(), cfg, 0, "empty", say=lambda s: None, look=lambda cfg, say=print: _frame(EMPTY))
+    with pytest.raises(ValueError, match="state is 'empty', 'with_tool' or 'vacant'"):
+        reference(cfg, tmp_path, Standing(), "docked", EMPTY)
+
+
+def _dock_in_front(cfg):
+    """T2's config with a dock rectangle: a tool whose park is in front of its dock, as T0's is."""
+    cfg["tools"]["2"]["dock_rect"] = [WINDOW[0] + 40, WINDOW[1] + 40, 300, 300]
+    return cfg
+
+
+def _gone():
+    """T2's window with the dock empty and no head in front of it: neither reference."""
+    crop = _scene(1, True)
+    crop[:, crop.shape[1] // 2:] = 70                                # the head and the tool are elsewhere
+    return crop
+
+
+def test_a_vacant_dock_is_a_picture_of_its_own_for_a_tool_whose_park_is_in_front_of_its_dock(cfg, tmp_path):
+    cfg = _dock_in_front(cfg)
+    away, near = Standing(at=(150.0, 60.0), tool=2), Standing(at=(212.5, 110.0), tool=2)
+    with pytest.raises(ValueError, match="within 60 mm of T2's park"):
+        reference(cfg, tmp_path, near, "vacant", _gone())
+    with pytest.raises(ValueError, match="needs T2 selected and on the head"):
+        reference(cfg, tmp_path, Standing(at=(150.0, 60.0)), "vacant", _gone())
+    with pytest.raises(ValueError, match="read its dock as occupied"):
+        reference(cfg, tmp_path, away, "vacant", EMPTY)              # the tool is in its dock, whatever the firmware says
+    assert not os.path.exists(toolcheck.reference_path(cfg, 2, "vacant"))
+    r = reference(cfg, tmp_path, away, "vacant", _gone())
+    assert r["written"].endswith("dock_vacant.png") and os.path.exists(r["written"])
+    # and with it the guard tells the three: in its dock from anywhere, out of it from anywhere, on the head at the park
+    assert toolcheck.judge_dropoff(cfg, 2, _frame(EMPTY), parked=False)[0] == "in_dock"
+    assert toolcheck.judge_dropoff(cfg, 2, _frame(_gone()), parked=False)[0] == "out_of_dock"
+    assert toolcheck.judge_dropoff(cfg, 2, _frame(WITH_TOOL), parked=True)[0] == "on_head"
+    assert toolcheck.judge_dropoff(cfg, 2, _frame(np.zeros_like(EMPTY)), parked=False)[0] == "uncertain"
+    # at the park the whole window decides; near the park and not at it, nothing can be said
+    assert toolcheck.judge_dropoff(cfg, 2, _frame(EMPTY), parked=True)[0] == "in_dock"
+    assert toolcheck.judge_dropoff(cfg, 2, _frame(EMPTY), parked=False, near=True)[0] == "uncertain"
+    assert toolcheck.judge_dropoff(cfg, 2, _frame(_gone()), parked=False, near=True)[0] == "uncertain"
+    # and the guard works out "near" from where the head is
+    v, _ = dropoff(cfg, tmp_path, EMPTY, at=(212.5, 110.0))
+    assert v["state"] == "uncertain" and v["near_park"] and not v["at_park"]
+    v, _ = dropoff(cfg, tmp_path, EMPTY, at=(150.0, 60.0))
+    assert v["state"] == "in_dock" and not v["near_park"]
+
+
+def test_a_tool_out_of_its_dock_is_left_to_the_jobs_own_drop_off(fake, monkeypatch, capsys):
+    fake.current_tool = 1
+    _seen(monkeypatch, "out_of_dock", "T1's dock is vacant: the tool is out of it")
+    assert agent.dropoff_guard(client(fake))["state"] == "out_of_dock"
+    assert fake.gcode_log == [] and fake.current_tool == 1 and "The job's opening T-1 docks it" in capsys.readouterr().out
+
+
+class MotorsOff(Standing):
+    """As after a job's M84: the firmware still gives the last position, and says the axes are not homed."""
+
+    def model(self, key, flags=""):
+        axes = super().model(key, flags)
+        return [dict(a, homed=False) for a in axes] if key == "move.axes" else axes
+
+
+def test_a_position_from_motors_that_were_off_is_not_the_heads_place(cfg, tmp_path):
+    # found 2026-12-13: after a print the head read "T2 on the head at its park" from a position M84 had left stale
+    said = []
+    v = toolcheck.check_dropoff(MotorsOff(tool=2), cfg, 2, str(tmp_path / "job"), said.append,
+                                look=lambda cfg, say=print: _frame(WITH_TOOL))
+    assert v["state"] == "uncertain" and v["at_park"] is False and any("not homed" in s for s in said)
+    with pytest.raises(ValueError, match="X and Y not homed"):
+        reference(cfg, tmp_path, MotorsOff(tool=2), "with_tool", WITH_TOOL)
+    # a tool seen in its dock is still in its dock: that does not depend on the head
+    v = toolcheck.check_dropoff(MotorsOff(tool=2), cfg, 2, str(tmp_path / "job"), said.append,
+                                look=lambda cfg, say=print: _frame(EMPTY))
+    assert v["state"] == "in_dock"
+
+
+
+# --- after a job's last drop-off ------------------------------------------------------------------------------
+#
+# 2026-12-13: fit_rings_spool_ring completed and was reported so; T2 had come off its dock on the job's last
+# drop-off and fallen. Nothing looked at the dock after a job.
+
+def after(cfg, tmp_path, crop):
+    said = []
+    v = toolcheck.check_dropoff(MotorsOff(), cfg, 2, str(tmp_path / "job"), said.append,
+                                look=lambda cfg, say=print: _frame(crop), after_job=True)
+    return v, said
+
+
+def test_after_a_job_the_head_is_where_the_job_left_it_though_the_motors_are_off(cfg, tmp_path):
+    v, said = after(cfg, tmp_path, EMPTY)
+    assert v["state"] == "in_dock" and v["after_job"] is True and v["at_park"] is True and said == []
+    assert v["frame"].startswith("docked_") and v["frame"].endswith("_T2_in_dock.jpg")
+    assert json.loads((tmp_path / "job" / toolcheck.DROPOFF_RECORD).read_text().splitlines()[-1])["after_job"] is True
+    v, _ = after(cfg, tmp_path, WITH_TOOL)      # as the camera read T2 that day: nothing like the tool in its dock
+    assert v["state"] == "on_head"
+    for crop in (_askew(), np.zeros_like(EMPTY)):
+        assert after(cfg, tmp_path, crop)[0]["state"] == "uncertain"
+
+
+def test_a_tool_seen_back_in_its_dock_after_the_job_is_said_and_nothing_is_sent(fake, monkeypatch, capsys):
+    asked = {}
+
+    def check_dropoff(d, cfg, tool, out_dir, say, **kw):
+        asked.update(kw, tool=tool)
+        return {"tool": tool, "state": "in_dock", "why": "T2 is in its dock, not on the head", "frame": "docked_x.jpg"}
+    monkeypatch.setattr(toolcheck, "check_dropoff", check_dropoff)
+    v = agent.docked_after(client(fake), 2, "job")
+    assert v["state"] == "in_dock" and asked["after_job"] is True and asked["tool"] == 2
+    assert fake.gcode_log == [] and not fake.globals.get("toolFault")
+    assert "dock look after the job: T2 is in its dock" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("state", ["on_head", "out_of_dock", "uncertain"])
+def test_a_tool_not_seen_in_its_dock_after_the_job_is_said_in_capitals_and_holds_the_next_print(fake, monkeypatch,
+                                                                                               capsys, state):
+    _seen(monkeypatch, state)
+    v = agent.docked_after(client(fake), 2)
+    assert v["state"] == state and fake.globals["toolFault"] == agent.DOCK_FAULT
+    assert fake.gcode_log and all(g.startswith(("global ", "set global.")) for g in fake.gcode_log)   # nothing moves
+    assert "TOOL NOT IN ITS DOCK" in capsys.readouterr().out
+    assert "not seen back in its dock" in agent.tool_fault(client(fake))
+
+
+@pytest.mark.parametrize("state", ["unchecked", "no_frame"])
+def test_a_dock_that_cannot_be_looked_at_is_said_in_capitals_and_is_no_fault(fake, monkeypatch, capsys, state):
+    _seen(monkeypatch, state)
+    assert agent.docked_after(client(fake), 2)["state"] == state
+    assert fake.gcode_log == [] and agent.tool_fault(client(fake)) is None
+    assert "DOCK NOT CHECKED after the job" in capsys.readouterr().out
+
+
+def test_the_look_after_a_job_never_raises_and_is_not_taken_with_a_tool_still_selected(fake, monkeypatch, capsys):
+    def broken(*a, **kw):
+        raise ValueError("boom")
+    monkeypatch.setattr(toolcheck, "check_dropoff", broken)
+    assert agent.docked_after(client(fake), 2) is None
+    assert "DOCK NOT CHECKED after the job: the look itself went wrong (ValueError: boom)" in capsys.readouterr().out
+    calls = _seen(monkeypatch, "on_head")
+    fake.current_tool = 2                                   # a job whose end did not drop the tool off
+    assert agent.docked_after(client(fake), 2) is None and calls == [] and fake.gcode_log == []
+
+
+def ended(fake, aborted=False):
+    """A watch that sees the job through to its end, as the Duet then tells it."""
+    def watch(d, poll=3.0):
+        fake.job_file, fake.status, fake.aborted = None, "idle", aborted
+        return "idle"
+    return watch
+
+
+def test_print_job_looks_at_the_dock_after_a_job_that_completed_and_holds_the_next_print(fake, sample, monkeypatch,
+                                                                                        tmp_path, capsys, switched_on):
+    calls = _seen(monkeypatch, "on_head", "T2 is on the head at its park")
+    assert _print(fake, sample, monkeypatch, tmp_path, ended(fake)) == 2
+    assert calls == [2] and "completed; TOOL NOT IN ITS DOCK; printer idle" in capsys.readouterr().out
+    sent = len(fake.gcode_log)
+    with pytest.raises(SystemExit, match="not seen back in its dock"):
+        _print(fake, sample, monkeypatch, tmp_path, ended(fake))
+    assert not any(g.startswith("M32") for g in fake.gcode_log[sent:])      # nothing was started
+    agent.clear_tool_fault(client(fake))                                    # agent.py HOST tool-ok
+    _seen(monkeypatch, "in_dock", "T2 is in its dock, not on the head")
+    assert _print(fake, sample, monkeypatch, tmp_path, ended(fake)) == 0
+    assert "TOOL NOT IN ITS DOCK" not in capsys.readouterr().out
+
+
+def test_a_job_that_did_not_complete_is_not_followed_by_a_look_at_the_dock(fake, sample, monkeypatch, tmp_path,
+                                                                          switched_on):
+    calls = _seen(monkeypatch, "on_head")
+    assert _print(fake, sample, monkeypatch, tmp_path, ended(fake, aborted=True)) == 1 and calls == []
+
+
+def test_without_a_camera_a_completed_job_is_still_completed_and_the_dock_is_said_not_checked(fake, sample, monkeypatch,
+                                                                                             tmp_path, capsys,
+                                                                                             switched_on):
+    assert _print(fake, sample, monkeypatch, tmp_path, ended(fake)) == 0
+    out = capsys.readouterr().out
+    assert "DOCK NOT CHECKED after the job: no frame from the corner camera" in out
+    assert not fake.globals.get("toolFault")

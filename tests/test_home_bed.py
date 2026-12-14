@@ -319,3 +319,100 @@ def test_print_job_sets_the_park_counters_to_zero_before_the_print(fake, monkeyp
             f"global frameWait = {agent.toolchanger.FRAME_WAIT_MS}"} <= set(fake.gcode_log[:start])
     # the timelapse is told the job signals its parks, and finds both counters at 0 when it starts
     assert started["park"] and started["at"]["frameAt"] == 0 and started["at"]["frameLeft"] == 0
+
+
+# --- where the machine stands for a picture of the bed ------------------------------------------------------
+#
+# 2026-12-13: at the home park (X150 Y-49) the gantry's rail crosses the camera's view of the bed, and a bed
+# that the owner had lowered 50 mm for some gluing looked nothing like the bed at SafeZ. The reference is taken
+# with the head at the back left and the bed at SafeZ, its pose is written beside it, and a picture taken
+# anywhere else is not compared.
+
+class Machine:
+    """A Duet for bed.to_pose: where the head and bed are, and what was sent."""
+    def __init__(self, x=150.0, y=-49.0, z=65.0, status="idle", homed=True, tool=-1):
+        self.pos, self.state, self.homed, self.tool, self.sent = {"X": x, "Y": y, "Z": z}, status, homed, tool, []
+
+    def status(self):
+        return {"status": self.state, "homed": {a: self.homed for a in "XYZ"}, "current_tool": self.tool}
+
+    def model(self, key, flags=""):
+        if key == "move.axes":
+            return [{"letter": a, "machinePosition": v} for a, v in self.pos.items()]
+        return {"SafeZ": 65.0} if key == "global" else {}
+
+    def gcode(self, code, wait_reply=2.0):
+        self.sent.append(code)
+        for w in code.split():
+            if code.startswith("G53 G1") and w[0] in "XYZ":
+                self.pos[w[0]] = float(w[1:])
+
+
+def test_the_head_goes_to_the_back_left_for_the_picture_and_the_bed_is_not_moved():
+    import bed
+    m = Machine()
+    assert bed.to_pose(m, say=lambda s: None, sleep=lambda s: None) == {"X": -10.0, "Y": 150.0, "Z": 65.0}
+    assert m.sent == ["G90", "G53 G1 X-10 Y150 F6000"]
+    m.sent.clear()
+    bed.to_pose(m, say=lambda s: None)                          # already there: nothing is sent
+    assert m.sent == []
+    low = Machine(z=115.0)
+    assert bed.to_pose(low, say=lambda s: None, sleep=lambda s: None)["Z"] == 115.0 and not any("Z" in g for g in low.sent)
+
+
+@pytest.mark.parametrize("machine, why", [(Machine(homed=False), "not homed"), (Machine(status="processing"), "not idle")])
+def test_nothing_is_sent_for_the_picture_on_a_printer_that_is_busy_or_not_homed(machine, why):
+    import bed
+    with pytest.raises(ValueError, match=why):
+        bed.to_pose(machine, say=lambda s: None)
+    assert machine.sent == []
+
+
+def test_a_picture_taken_elsewhere_is_not_compared_with_the_reference():
+    import bed
+    ref = {"X": -10.0, "Y": 150.0, "Z": 65.0}
+    assert bed.pose_differs({"X": -10.0, "Y": 150.0, "Z": 65.0}, ref) is None
+    assert bed.pose_differs({"X": -10.4, "Y": 150.3, "Z": 65.0}, ref) is None          # within a millimetre
+    low = bed.pose_differs({"X": -10.0, "Y": 150.0, "Z": 115.0}, ref)
+    assert "Z115" in low and "Z65" in low and "does not raise a bed it has not seen empty" in low
+    assert "X150" in bed.pose_differs({"X": 150.0, "Y": -49.0, "Z": 65.0}, ref)        # the home park: the rail
+    assert bed.pose_differs({"X": 150.0, "Y": -49.0, "Z": 115.0}, {}) is None          # a reference with no pose
+    assert bed.pose_differs({"X": None, "Y": None, "Z": None}, ref) is None            # a Duet that gives no place
+
+
+def test_the_reference_is_taken_at_the_pose_and_the_pose_is_written_beside_it(monkeypatch, tmp_path):
+    import bed
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    shots = []
+    monkeypatch.setattr(bed, "snapshot", lambda out: shots.append(out) or out)
+    m = Machine(z=115.0)                                         # as the owner left it on 2026-12-13
+    out, pos = bed.take_reference(m, say=lambda s: None, out=str(tmp_path / "empty.jpg"),
+                                  pose_file=str(tmp_path / "empty.json"))
+    assert m.sent == ["G90", "G53 G1 X-10 Y150 F6000", "G53 G1 Z65 F1200"] and shots == [out]
+    assert bed.reference_pose(str(tmp_path / "empty.json")) == {"X": -10.0, "Y": 150.0, "Z": 65.0} == pos
+    assert bed.reference_pose(str(tmp_path / "none.json")) is None
+
+
+def test_print_job_goes_to_the_pose_before_the_bed_picture(fake, sample, monkeypatch, tmp_path):
+    monkeypatch.setattr(duet_usb, "find_port", lambda: None)
+    monkeypatch.setattr(agent, "watch", lambda d, poll=3.0: "idle")
+    seen = []
+    monkeypatch.setattr(agent, "bed_check", lambda job, skip=False, view=None:
+                        seen.append(list(fake.gcode_log)) or {"clear": True})
+    agent.print_job(client(fake), sample, 2, "auto", "size", True, None, 0, job=str(tmp_path))
+    assert len(seen) == 1 and "G53 G1 X-10 Y150 F6000" in seen[0]          # sent before the picture was taken
+
+
+def test_print_job_does_not_compare_a_picture_of_a_bed_that_stands_lower_than_the_reference(fake, sample, monkeypatch,
+                                                                                         tmp_path, capsys):
+    monkeypatch.setattr(duet_usb, "find_port", lambda: None)
+    monkeypatch.setattr(agent, "watch", lambda d, poll=3.0: "idle")
+    monkeypatch.setattr(agent, "bed_pose", lambda d: "the machine is at Z115 and the empty-bed reference was taken at Z65")
+    checked = []
+    monkeypatch.setattr(agent, "bed_check", lambda job, skip=False, view=None: checked.append(skip))
+    agent.print_job(client(fake), sample, 2, "auto", "size", True, None, 0, job=str(tmp_path))
+    assert checked == [] and "cannot be compared with the empty-bed reference" in capsys.readouterr().out
+    assert any(g.startswith("M32") for g in fake.gcode_log)                 # as without a reference: it goes on
+    fake.status = "idle"                                                    # that job has ended
+    agent.print_job(client(fake), sample, 2, "auto", "size", True, None, 0, job=str(tmp_path), bed_clear=True)
+    assert checked == [True]                                                # --bed-clear: no pose, no picture

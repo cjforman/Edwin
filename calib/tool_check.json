@@ -1,5 +1,5 @@
 {
- "about": "The pick-up check (toolcheck.py): where each tool's head stands after its pick-up, the window the corner camera judges there, and how well a frame must correlate with a reference. Windows and rectangles are full-sensor pixels of camera 1. The references are in tool_check/dock<n>/: head_empty.png (the tool in its dock) and head_with_tool.png, crops of the window from frames taken with the machine put there.",
+ "about": "The pick-up check and the drop-off guard (toolcheck.py): where each tool's head stands after its pick-up, the window the corner camera judges there, and how well a frame must correlate with a reference. Windows and rectangles are full-sensor pixels of camera 1. The references are in tool_check/dock<n>/: head_empty.png (the tool in its dock, the head bare at the park), head_with_tool.png (the tool on the head at the park) and, for a tool whose park is in front of its dock, dock_vacant.png (the tool on the head, the head away); crops of the window from frames of the machine as it stood, taken with 'python toolcheck.py reference'. A tool is checked once it has its two references.",
  "enabled": true,
  "enabled_note": "On since the rehearsal on the printer of 2026-12-13: T1, T2 and T3 each picked up and docked, cold, and every state judged right; a job that asked with the head empty stopped itself, and one that asked with T2 on the head went on. Set to false to turn the check off: no pick-up is then checked and agent.py says NOT CHECKED before every print.",
  "reference_dir": "tool_check",
@@ -11,6 +11,25 @@
  },
  "downscale": 2,
  "tools": {
+  "0": {
+   "park": [
+    -10.5,
+    150.0
+   ],
+   "window": [
+    1300,
+    1100,
+    620,
+    500
+   ],
+   "dock_rect": [
+    1310,
+    1200,
+    190,
+    320
+   ],
+   "source": "The camera tool. Park and window from SymbolicTM's handler_params tool_check.per_tool.0; the dock rectangle is the docked tool's green body as the corner camera sees it. T0's park is in front of its dock, so the tool on the head at the park stands where the docked tool stands in the picture: it needs the third reference, dock_vacant.png. No job picks T0 up; its references serve the drop-off guard. SymbolicTM's own two references were tried on 2026-12-13 and left out (margins of 0.31 to 0.35 on today's frames where 0.30 is the least allowed)."
+  },
   "1": {
    "park": [
     319.6,

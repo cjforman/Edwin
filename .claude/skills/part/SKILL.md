@@ -124,7 +124,23 @@ whichever the command wants); a path works too.
    or cancelled job, look at a frame first): the drop-off macro would
    drive the locked pin into the docked tool, stall Y and push the
    tool's locking plate in. `T-1 P0` makes the firmware forget the tool
-   without a macro. Edwin does not
+   without a macro. Before a print `agent.py` looks for itself when the
+   firmware has a tool selected: the log says `DROP-OFF GUARD` and sends
+   `T-1 P0` when the tool is seen in its dock, and stops with
+   "drop-off guard: ... Nothing was sent and no print starts" when the
+   camera cannot place the tool. Then say so, show the frame it names,
+   send nothing, and leave the machine to the user;
+   `python agent.py HOST tool-guard` looks again. `DROP-OFF NOT GUARDED`
+   (T0, the camera tool) means the job's `T-1` runs on the firmware's
+   word: say that before asking for the yes. After a job that completed
+   `agent.py` looks at the tool's dock: "dock look after the job: T2 is
+   in its dock" is the good line. `TOOL NOT IN ITS DOCK` (exit code 2,
+   the last line says "completed; TOOL NOT IN ITS DOCK") means the tool
+   may hang on the head, stand part-way out or have fallen: say so at
+   once, show the frame the log names, send nothing, and leave the
+   machine and `python agent.py HOST tool-ok` to the user; no print
+   starts until then. `DOCK NOT CHECKED after the job` means nobody
+   looked: say that in the report. Edwin does not
    use the ring light: the room or flood light must be on for the
    pictures. Edwin homes the printer if it is not (refused with a tool
    on the carriage: say so and stop), pictures the bed and stops if it

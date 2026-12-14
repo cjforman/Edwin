@@ -90,9 +90,32 @@ printer when an axis is unhomed (`G28`; refused while a tool is on the
 carriage, because homeall.g turns the coupler), checks that the printer
 is idle and has the tool, and pictures the bed with Jetson camera 1 into
 `<job>/bed_before.jpg`, scored against `calib/cam1_bed_empty.jpg` by
-`bed.py` (take the reference with `python bed.py reference` with the bed
-empty and the printer homed; `--bed-clear` skips the check; without a
-reference or a camera the check is logged and the print goes on).
+`bed.py` (`--bed-clear` skips the check; without a reference or a camera
+the check is logged and the print goes on). For the picture the head is
+sent to the back-left park, machine X-10 Y150 (`agent.bed_pose`,
+`bed.to_pose`): at the home park the gantry's rail crosses the camera's
+view of the bed and hides a third of it. The bed is not moved for it.
+The reference is taken with `python bed.py reference HOST`, bed empty,
+printer homed and idle, no tool: the head goes to that park, the bed to
+SafeZ, and the pose is written beside the picture
+(`calib/cam1_bed_empty.json`). A picture taken with the machine anywhere
+else is not compared (`bed.pose_differs`); a bed that stands lower than
+it did for the reference has a tall part on it or was lowered by hand,
+and Edwin does not raise it for a picture. The reference in the repo is
+of 2026-12-13, and the first check against it scored 0.000 on an empty
+bed. What it cannot see: a part the size of the 5 mm shim wedges is
+under its threshold (3% of the bed's pixels).
+The reference pictures of the tool docks are taken the same way, from
+the machine as it stands and without moving it:
+`python toolcheck.py reference HOST --tool N --state empty|with_tool|vacant`
+cuts the tool's window out of one whole-sensor frame into
+`calib/tool_check/dock<N>/`, and refuses unless the printer is idle, the
+head is at the tool's park (for `vacant`: the tool on the head and the
+head at least 60 mm from that park) and the firmware's tool agrees with
+the state
+(a reference of the wrong state would make the check pass what it should
+stop); `python toolcheck.py look HOST --tool N` judges one frame now.
+Whole frames go to `<parts>/tool_guard/`, never into the repo.
 `python agent.py HOST home` homes on its own. A G-code file from the E3D
 profile is rewritten as `<name>.T<tool>.gcode` (camera tool parked, print
 tool heated, picked and wiped four passes over the wire brush, the height
@@ -312,8 +335,8 @@ change); and a print started from the Duet's own page is not checked
 (the job waits only while `global.toolCheck` is 1, which `agent.py` sets
 around a print whose timelapse is running).
 
-**The drop-off is not guarded yet, and that is how one miss becomes
-several (found 2026-12-13).** After a pick-up that missed, the firmware
+**The drop-off is guarded before a print, because that is how one miss
+becomes several (found and built 2026-12-13).** After a pick-up that missed, the firmware
 still believes it holds the tool. The next `T-1` (every job opens with
 one) then runs `tfree<n>.g` with a bare head and the coupler pin locked:
 the pin is driven into the plate of the tool that sits in the dock, Y
@@ -322,10 +345,70 @@ pushed in, after which the pin cannot engage behind it and the next
 pick-up misses or holds the tool unlocked. So after a job that stopped
 itself, or whenever the firmware's tool is in doubt: never send `T-1`
 while the tool is in its dock; send `T-1 P0`, which makes the firmware
-forget the tool and runs no macro, then home. Edwin does not yet look
-before a drop-off; until it does this is the user's to check.
+forget the tool and runs no macro, then home. `agent.py` now looks
+before a print (`dropoff_guard`, ahead of the home and of the job's
+opening `T-1`), and only when the firmware has a tool selected: one
+whole-sensor frame, judged by `toolcheck.judge_dropoff`. The tool seen
+in its dock, wherever the head stands (a docked tool looks the same from
+anywhere; T1's "dock" rectangle decides alone): `T-1 P0` is sent and the
+print goes on to its home. The tool seen on the head with the head at
+the tool's park, or its dock seen vacant (T1, whose dock has a rectangle
+of its own: the tool is out of its dock, and a drop-off into a vacant
+dock meets nothing): nothing is sent and the job's `T-1` docks it.
+Anything else, or no frame: nothing is sent and no print starts; the
+message says what to look for. A tool whose park is in front of its dock
+(T0) is read differently, because on the head at its park it stands
+where it stands in the dock, as the camera sees it: at the park the
+whole window decides, by the head beside the tool; within 60 mm of the
+park and not at it nothing is said; further away its dock is compared
+with a third reference, `dock_vacant.png`, of the dock with the tool
+gone. The frame and a line of `dropoff.jsonl` are kept in
+the job folder. `python agent.py HOST tool-guard` runs the same look by
+itself (frames in `<parts>/tool_guard/`). Tried on the printer without
+motion: `T2 P0` made the firmware believe T2 selected while it sat in
+its dock, the guard read "in its dock" (0.90 and -0.20) and sent
+`T-1 P0`. On the 18 frames of the rehearsal, judged for each of the
+three tools with the head at four places, a tool out of its dock was
+never read as in it; T3 seen from afar reads "uncertain" about one time
+in four, which stops the print and sends nothing. What is not guarded:
+T0, the camera tool, which has no reference pictures here (said as
+`DROP-OFF NOT GUARDED`, and the job's `T-1` runs as before); a tool on
+the head anywhere but at its park (after a print cancelled from the
+Duet's page the guard stops and the user sends `T-1`: Edwin does not
+move a head it cannot place); the drop-offs inside a job in two tools,
+where the tool was confirmed at its pick-up but is not looked at again;
+and a job started from the Duet's own page.
 
-**Changing Edwin.** Edit here, run `python -m pytest tests -q` (229 tests,
+**After a job that completed, the camera looks at the tool's dock (built
+2026-12-13, not yet run on the printer).** A job ends by dropping its
+tool off, and that day fit_rings_spool_ring was reported completed with
+T2 fallen from its dock on that last drop-off. Once the job and its
+timelapse have ended, `agent.docked_after` takes one whole-sensor frame
+and asks the drop-off guard's question the other way round
+(`toolcheck.check_dropoff(after_job=True)`): the firmware has no tool,
+is the tool in its dock? The job's `M84` has switched the motors off by
+then, so the axes say "not homed", but the head stands where the job
+left it a moment before, and that position is used; "in its dock" still
+needs the picture of the tool in its dock. Seen in its dock: one line,
+"dock look after the job: T2 is in its dock". Anything else: `TOOL NOT
+IN ITS DOCK` in the log, the job's last line says "completed; TOOL NOT
+IN ITS DOCK", `agent.py` exits with 2, and `global.toolFault` is set to
+2 on the Duet, so no print starts until the owner has looked, put the
+tool back and run `python agent.py HOST tool-ok` (the refusal says the
+tool "was not seen back in its dock"). Nothing that moves anything is
+sent. No references for the tool, or no frame: `DOCK NOT CHECKED after
+the job`, and no fault. The frame (`docked_<time>_T2_<state>.jpg`) and a
+line of `dropoff.jsonl` are kept in the job folder. Judged offline on
+the day's own frames: T2 after the wedge print reads "in its dock" (0.90
+and -0.20), and the two frames of T2 fallen read "on the head" (-0.02
+and 0.60; -0.01 and 0.61), which is not "in its dock" and would have
+held the next print. Limits: the look is taken only after a job that
+completed (after a cancel the tool may rightly be on the head, and the
+guard before the next print looks then); only at the job's own tool; a
+global does not outlive a restart of the Duet; and a tool that reads
+"uncertain" though it is docked holds the next print until `tool-ok`.
+
+**Changing Edwin.** Edit here, run `python -m pytest tests -q` (271 tests,
 about two minutes; the OpenSCAD, PrusaSlicer and Blender ones skip where those
 are missing), commit, push. The parts folder is never touched by git and
 this repo never holds a part, a credential or the home network's name
@@ -781,11 +864,55 @@ estimate (1:46, 13.3 g) in its own folder.
   after the owner had heater 3's fault reset with `M562 P3`): asked at
   the park, answered "T2 is on the head" (-0.16 and +0.92), the print
   view proved again four seconds later, and the first layer began at
-  223 C (the owner: "Head pick up is good"). Not done: a T1 job with
-  the check; a job in two tools; the look before a drop-off.
+  223 C (the owner: "Head pick up is good"); it finished in 17 minutes,
+  24 of 24 parks pictured with the head held. Then the look before a
+  drop-off was built (`agent.dropoff_guard`, `toolcheck.check_dropoff`,
+  `agent.py HOST tool-guard`) and tried without motion: `T2 P0`, the
+  guard's frame, `T-1 P0`. Then the reference tools (the owner: "Create
+  camera reference tools in edwin for the guards"): `bed.py reference
+  HOST` with its pose, taken at once on the owner's word that the bed
+  was empty (after `G28`; the owner had lowered the bed by hand), and
+  `toolcheck.py reference` and `look`. SymbolicTM's references for T0
+  were tried offline and left out: on Edwin's judge they read today's 18
+  frames, all with T0 in its dock, as "in its dock" 15 times with
+  margins of 0.31 to 0.35 where 0.30 is the least allowed, and 10 of
+  SymbolicTM's own 14 other T0 frames as "uncertain"; none was read as the
+  wrong state. T0 needs a pair of its own, taken with the new command,
+  which needs T0 picked up once with the bed empty. The owner answered
+  the queue's four questions (`documents/PLAN_print_queue.md`). The
+  afternoon's second print, fit_rings_spool_ring (Picardo's gauge and
+  the spool ring merged on one plate, no priming wall, on the owner's
+  "Merge them and print"), was the first to pass the drop-off guard and
+  a scored bed check before it started. It completed in 2:09 (32
+  frames, 31 with the head held at the park, the last one after the
+  end, no wrong view). A minute after its end `python toolcheck.py look`
+  read T2 as "on the head" (0.61; -0.01 with it in its dock) while the
+  firmware had no tool: the frame shows the head at T2's park and T2's
+  extruder in neither of the two places the references know. The owner
+  looked that evening: T2 had fallen down and was not on its dock. The
+  print-view frame taken two seconds after the job's end shows the plate
+  with only the parts on it, so T2 came off during the job's last
+  drop-off or straight after it, and not onto the plate. It was the
+  first drop-off by the machine onto the shim wedges glued behind the
+  docks that afternoon (the glue still drying when the print began);
+  that morning, before the shims, the owner had seen the withdrawing
+  head pull T2 a little way out of its dock. The owner then found the
+  locking pin very loose: it can slide, fail to engage, or hook the tool
+  as the head withdraws (axle grease had held it before), and trapped a
+  piece of PTFE tape in it, which made it stiffer. Whether the pin, the
+  shim or both made T2 fall is not known. Nothing was sent to the
+  printer after the job. It showed two gaps: a position left by `M84`
+  was taken for the head's place (closed: with X or Y not homed the head
+  is not placed, and no reference is taken), and nothing looked at a
+  dock after a job's last drop-off (closed that evening, offline:
+  `agent.docked_after`, described above; not yet run on the printer).
+  T0's three references are not taken: after a print the axes are not
+  homed, and a home probes the bed. Not done: a T1 job with the
+  check; a job in two tools; the guard for T0 and for a tool on the head
+  away from its park; a guard seen to stop a real print.
   Records in `assets/toolcheck_rehearsal_20261213/`.
 
-Offline: `python -m pytest tests` (229 tests, about two minutes) covers resets,
+Offline: `python -m pytest tests` (271 tests, about two and a half minutes) covers resets,
 expired sessions, Wi-Fi uploads with dropped connections, USB, the watch
 loop, the job folders, fit and estimate, the timelapse's layer detection,
 its parks and their signal, the movie (H.264 when ffmpeg is found, late

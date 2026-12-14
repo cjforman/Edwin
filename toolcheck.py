@@ -39,6 +39,10 @@ the Jetson. The print view is proved again with a frame afterwards
 (timelapse.ViewKeeper), as at the start.
 
     python toolcheck.py judge FRAME.png --tool 2     # judge a saved full frame (downscaled as the config says)
+    python toolcheck.py look HOST --tool 2           # one frame now: is T2 in its dock, or on the head at its park?
+    python toolcheck.py reference HOST --tool 2 --state empty|with_tool|vacant
+                                                     # cut a reference crop from the machine as it stands (not moved):
+                                                     # idle, the head at the tool's park, the firmware's tool agreeing
 """
 import argparse
 import json
@@ -252,6 +256,12 @@ def at_park(axes, park, tol=PARK_TOL_MM):
     return ok, (x, y)
 
 
+def unhomed(axes):
+    """The letters of X and Y that the firmware says are not homed: after M84 the head can be moved by hand, and
+    the position the firmware gives is where the motors last stood, not where the head is."""
+    return [a.get("letter") for a in axes or [] if a and a.get("letter") in ("X", "Y") and a.get("homed") is False]
+
+
 def check_pickup(cam, d, cfg, base, tool, count, out_dir, say, settle=SETTLE_S, sleep=time.sleep):
     """Look at the head after pick-up number ``count`` of ``tool`` and return the verdict; nothing is told to the job.
 
@@ -313,6 +323,270 @@ def check_pickup(cam, d, cfg, base, tool, count, out_dir, say, settle=SETTLE_S, 
     return v
 
 
+# ---- before a drop-off on the firmware's word --------------------------------------
+
+CAM_BASE = os.path.join(HERE, "imagingParams_symbolictm.json")
+# the three reference pictures of a tool: the tool in its dock with the head bare at the tool's park; the tool on
+# the head at its park; and, for a tool whose park is in front of its dock, the dock with the tool gone
+STATES = {"empty": "head_empty.png", "with_tool": "head_with_tool.png", "vacant": "dock_vacant.png"}
+VACANT_AWAY_MM = 60.0     # a "vacant" picture is taken with the head at least this far from the tool's park
+
+
+def reference_path(cfg, tool, state):
+    return os.path.join(cfg.get("_dir", ""), cfg.get("reference_dir", "tool_check"), f"dock{tool}", STATES[state])
+DROPOFF_RECORD = "dropoff.jsonl"
+
+
+def look(cfg, say=print, base_path=CAM_BASE):
+    """One frame of the check's view from camera 1 when no timelapse is running; the camera's own settings go back.
+
+    As bed.snapshot: the view is proved by the size of the frame
+    (jetson_cam.set_view), and the camera server's own settings are sent
+    again afterwards. A restore that fails is said and not raised: the frame
+    is good, and whatever takes the next picture sets and proves its own view.
+    """
+    import jetson_cam
+    with open(base_path) as f:
+        base = json.load(f)
+    cam = jetson_cam.JetsonCam(cam=1, timeout_s=30)
+    try:
+        got = cam.set_view(dict(base, **dict(FULL_VIEW, **(cfg.get("view") or {}))),
+                           wait_s=float(cfg.get("view_wait_s", VIEW_WAIT)), say=say,
+                           downscale=int(cfg.get("downscale", 2)))
+        return got["frame"][1]
+    finally:
+        try:
+            cam.update(base)
+        except Exception as e:
+            say(f"drop-off guard: the camera server's own settings could not be put back ({e})")
+        finally:
+            cam.close()
+
+
+def dock_rect_of(t):
+    """The rectangle that shows the tool's dock and nothing of the head at the park, or None (full-sensor pixels)."""
+    return t.get("dock_rect") or (t.get("sub_rects") or {}).get("dock")
+
+
+def dock_state(cfg, tool, frame):
+    """("docked" | "vacant" | "uncertain" | None, (corr with docked, corr with vacant)) for the tool's dock alone.
+
+    None when the tool has no dock rectangle. The dock is compared with two
+    pictures of itself: the tool in it (head_empty.png) and the tool gone.
+    The tool gone is dock_vacant.png where there is one, taken with the
+    tool on the head and the head away from the dock; else
+    head_with_tool.png, which serves when the tool's park is far from its
+    dock (T1's is the end of its wipe). A dock looks the same wherever the
+    head stands, as long as the head is not in front of it.
+    """
+    t = tool_cfg(cfg, tool)
+    rect = dock_rect_of(t)
+    refs = load_refs(cfg, tool)
+    if not rect or refs is None:
+        return None, (0.0, 0.0)
+    path = reference_path(cfg, tool, "vacant")
+    vacant = cv2.imread(path) if os.path.exists(path) else None
+    view = dict(FULL_VIEW, **(cfg.get("view") or {}))
+    state, details = judge_head(frame, int(cfg.get("downscale", 2)), t["window"],
+                                (refs[0], vacant if vacant is not None else refs[1]), {"dock": rect},
+                                *thresholds_of(cfg, tool), int(cfg.get("align_px", ALIGN_PX)),
+                                origin=(view["crop_xpos_cam1"], view["crop_ypos_cam1"]))
+    vote, docked, gone = details["dock"]
+    return {"empty": "docked", "with_tool": "vacant"}.get(vote, "uncertain"), (docked, gone)
+
+
+def judge_dropoff(cfg, tool, frame, parked, near=False):
+    """("in_dock" | "on_head" | "out_of_dock" | "uncertain", details) for a tool the firmware says is on the head.
+
+    Only one of these is dangerous: the tool in its dock, where a drop-off
+    drives the locked pin into it. With the dock vacant the drop-off meets
+    nothing even when the head is bare.
+
+    "in_dock": the tool is seen in its dock. "on_head": the picture matches
+    the tool on the head, which only means something with the head at the
+    tool's park (``parked``). "out_of_dock": the dock is seen vacant, so the
+    tool is out, wherever the head is. A dock read as occupied and a head
+    read as carrying the tool contradict each other: "uncertain".
+
+    Where the tool is looked for depends on where its park is:
+
+    - a tool whose park is far from its dock (T1, T2, T3): the dock looks the
+      same wherever the head stands. The dock rectangle decides where the
+      tool has one (dock_state), else the whole window (on 2026-12-13, 54
+      judgements of 18 frames with the head at four places: a tool out of
+      its dock was never read as in it).
+    - a tool whose park is in front of its dock (T0; it has dock_vacant.png):
+      on the head at its park it stands where it stands in the dock, as the
+      camera sees it, so the dock rectangle cannot tell the two apart there.
+      With the head at the park the whole window decides, by the head beside
+      the tool. With the head within VACANT_AWAY_MM of the park but not at it
+      (``near``) nothing can be said: "uncertain". With the head away, the
+      dock rectangle decides.
+    """
+    state, details = judge_frame(cfg, tool, frame)
+    dock, (docked, gone) = dock_state(cfg, tool, frame)
+    if dock is not None:
+        details = dict(details, dock_alone=({"docked": "empty", "vacant": "with_tool"}.get(dock, dock), docked, gone))
+    if os.path.exists(reference_path(cfg, tool, "vacant")):
+        if parked:
+            return {"empty": "in_dock", "with_tool": "on_head"}.get(state, "uncertain"), details
+        if near:
+            return "uncertain", details
+        return {"docked": "in_dock", "vacant": "out_of_dock"}.get(dock, "uncertain"), details
+    on_head = state == "with_tool" and parked
+    if dock == "docked" or (dock is None and state == "empty"):
+        return ("uncertain" if on_head else "in_dock"), details
+    if on_head:
+        return "on_head", details
+    if dock == "vacant":
+        return "out_of_dock", details
+    return "uncertain", details
+
+
+def check_dropoff(d, cfg, tool, out_dir, say, look=look, after_job=False):
+    """Before T-1 is sent on the firmware's word that ``tool`` is selected: where is the tool? Nothing is sent.
+
+    {"time", "tool", "state", "why", "details", "frame", "at_park", "near_park", "head", "after_job"}.
+    state: "in_dock", "on_head", "out_of_dock", "uncertain" (judge_dropoff), "no_frame", or
+    "unchecked" (no references for this tool).
+
+    ``after_job``: the same look, asked the other way round, straight after
+    a job's last drop-off (agent.docked_after): the firmware has no tool and
+    the question is whether the tool is back in its dock. The job's M84 has
+    switched the motors off by then, so the axes say "not homed", but the
+    head stands where the job left it a moment ago: the position the
+    firmware gives is taken for the head's place. "in_dock" never rests on
+    that position alone: it needs the picture of the tool in its dock.
+    """
+    who = "dock look" if after_job else "drop-off guard"
+    v = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "tool": tool, "state": None, "why": None, "details": None,
+         "frame": None, "at_park": None, "near_park": None, "head": None, "after_job": bool(after_job)}
+    if not checked(cfg, tool):
+        v.update(state="unchecked", why=why_unchecked(tool, cfg))
+        return v
+    t = tool_cfg(cfg, tool)
+    try:
+        axes = d.model("move.axes", "d99vn")
+        v["at_park"], pos = at_park(axes, t["park"], float(cfg.get("park_tol_mm", PARK_TOL_MM)))
+        v["near_park"] = at_park(axes, t["park"], VACANT_AWAY_MM)[0] and not v["at_park"]
+        v["head"] = list(pos)
+        if unhomed(axes) and not after_job:
+            v["at_park"], v["near_park"] = False, True      # where the head is, is not known
+            say(f"{who}: {' and '.join(unhomed(axes))} not homed (the motors have been off): the head may "
+                "have been moved by hand, so it is not taken to be at the park the firmware gives")
+    except Exception as e:
+        v["at_park"], v["near_park"] = False, True      # not known to be away from the dock either
+        say(f"{who}: the head's position could not be read ({type(e).__name__}: {str(e)[:120]})")
+    try:
+        frame = look(cfg, say=say)
+    except Exception as e:
+        v.update(state="no_frame", why=f"no frame from the corner camera ({type(e).__name__}: {str(e)[:160]})")
+        return v
+    state, details = judge_dropoff(cfg, tool, frame, bool(v["at_park"]), bool(v["near_park"]))
+    v.update(state=state, details={k: [vote, round(de, 2), round(dt, 2)] for k, (vote, de, dt) in details.items()})
+    report = "; ".join(f"{k}: {vote} (correlation with the tool in its dock {de:+.2f}, on the head {dt:+.2f})"
+                       for k, (vote, de, dt) in details.items())
+    v["why"] = {"in_dock": f"T{tool} is in its dock, not on the head",
+                "on_head": f"T{tool} is on the head at its park",
+                "out_of_dock": f"T{tool}'s dock is vacant: the tool is out of it",
+                "uncertain": (f"T{tool} is not seen in its dock, and the head is not at T{tool}'s park "
+                              f"X{t['park'][0]:g} Y{t['park'][1]:g} where it could be seen on the head"
+                              if not v["at_park"] else
+                              f"T{tool} is neither clearly on the head nor clearly in its dock")}[state] + f" ({report})"
+    try:
+        os.makedirs(out_dir, exist_ok=True)
+        name = f"{'docked' if after_job else 'dropoff'}_{time.strftime('%Y%m%d_%H%M%S')}_T{tool}_{state}.jpg"
+        cv2.imwrite(os.path.join(out_dir, name), frame, [cv2.IMWRITE_JPEG_QUALITY, 92])
+        v["frame"] = name
+        with open(os.path.join(out_dir, DROPOFF_RECORD), "a", encoding="utf-8") as f:
+            f.write(json.dumps(v) + "\n")
+    except Exception as e:
+        say(f"{who}: the frame could not be saved ({e})")
+    return v
+
+
+# ---- taking the reference pictures -------------------------------------------------
+
+def take_reference(d, cfg, tool, state, say=print, look=look, frames_dir=None, force=False):
+    """Cut one reference crop for ``tool`` from a frame of the machine as it stands; the printer is not moved.
+
+    ``state`` is "empty" (the tool in its dock, the head bare at the tool's
+    park), "with_tool" (the tool on the head at its park) or "vacant" (the
+    tool on the head and the head at least VACANT_AWAY_MM from that park, so
+    that the window shows the dock with nothing in it or in front of it;
+    for a tool whose park is in front of its dock). The tool needs its
+    "park" and "window" in the config already. Refused, with nothing
+    written, unless the printer is idle with the head where the state puts
+    it and the firmware's tool agrees with the state (none selected for
+    "empty", this tool for the other two): a reference taken of the wrong
+    state would make the check pass what it should stop. When references
+    exist already and they read the frame as another state, that is refused
+    too unless ``force``. The whole frame goes to ``frames_dir`` (the parts folder: it
+    can show the room), only the crop into the repo.
+    Returns {"written", "frame", "was", "window"}; raises ValueError with the reason otherwise.
+    """
+    if state not in STATES:
+        raise ValueError(f"state is 'empty', 'with_tool' or 'vacant', not {state!r}")
+    t = tool_cfg(cfg, tool)
+    if not t:
+        raise ValueError(f"T{tool} has no \"park\" and \"window\" in {os.path.join(cfg.get('_dir', ''), 'tool_check.json')}: "
+                         "write them there first (the park is where the tool's pick-up macros end; the window is in "
+                         "full-sensor pixels and holds the dock and the head at that park)")
+    st = d.status()
+    if st["status"] != "idle":
+        raise ValueError(f"the printer is '{st['status']}', not idle")
+    have, want = st.get("current_tool"), (-1 if state == "empty" else tool)
+    if (have if have is not None else -1) != want:
+        raise ValueError(f"the firmware's tool is {have}, and a reference of '{state}' needs "
+                         + ("no tool selected and the head bare" if state == "empty" else
+                            f"T{tool} selected and on the head"))
+    axes = d.model("move.axes", "d99vn")
+    if unhomed(axes):
+        raise ValueError(f"{' and '.join(unhomed(axes))} not homed: the motors have been off and the head may have been "
+                         "moved by hand, so the position the firmware gives cannot place it. Home first")
+    ok, pos = at_park(axes, t["park"], float(cfg.get("park_tol_mm", PARK_TOL_MM)))
+    if state == "vacant":
+        if pos[0] is None or pos[1] is None or at_park(axes, t["park"], VACANT_AWAY_MM)[0]:
+            raise ValueError(f"the head is at X{pos[0]} Y{pos[1]}, within {VACANT_AWAY_MM:g} mm of T{tool}'s park "
+                             f"X{t['park'][0]:g} Y{t['park'][1]:g}: take it away from the dock (the reference shows "
+                             "the dock with nothing in it and nothing in front of it)")
+    elif not ok:
+        raise ValueError(f"the head is at X{pos[0]} Y{pos[1]}, not at T{tool}'s park X{t['park'][0]:g} Y{t['park'][1]:g}: "
+                         "put it there (the reference shows the dock and the head as they stand after a pick-up)")
+    frame = look(cfg, say=say)
+    ds = int(cfg.get("downscale", 2))
+    view = dict(FULL_VIEW, **(cfg.get("view") or {}))
+    x, y, w, h = t["window"]
+    x0, y0 = (x - view["crop_xpos_cam1"]) // ds, (y - view["crop_ypos_cam1"]) // ds
+    crop = frame[y0:y0 + h // ds, x0:x0 + w // ds]
+    if crop.shape[:2] != (h // ds, w // ds):
+        raise ValueError(f"T{tool}'s window {t['window']} does not lie inside the frame ({frame.shape[1]}x{frame.shape[0]})")
+    was = None
+    if state == "vacant":
+        if load_refs(cfg, tool) is not None and dock_rect_of(t):
+            was = dock_state(cfg, tool, frame)[0]
+            if was == "docked" and not force:
+                raise ValueError(f"the references T{tool} has now read its dock as occupied in this frame: look at "
+                                 "the machine; nothing was written (--force to write it all the same)")
+    elif load_refs(cfg, tool) is not None:
+        was = judge_frame(cfg, tool, frame)[0]
+        if was not in (state, "uncertain") and not force:
+            raise ValueError(f"the references T{tool} has now read this frame as '{was}', not '{state}': look at the "
+                             "machine; nothing was written (force=True, or --force, to write it all the same)")
+    out = reference_path(cfg, tool, state)
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    cv2.imwrite(out, crop)
+    kept = None
+    if frames_dir:
+        os.makedirs(frames_dir, exist_ok=True)
+        kept = os.path.join(frames_dir, f"reference_{time.strftime('%Y%m%d_%H%M%S')}_T{tool}_{state}.jpg")
+        cv2.imwrite(kept, frame, [cv2.IMWRITE_JPEG_QUALITY, 92])
+    say(f"reference: {out} ({crop.shape[1]}x{crop.shape[0]}) for T{tool} '{state}'"
+        + (f"; the references it replaces read the frame as '{was}'" if was else "; T{0} had none".format(tool))
+        + (f"; whole frame {kept}" if kept else ""))
+    return {"written": out, "frame": kept, "was": was, "window": t["window"]}
+
+
 def record(out_dir, verdict):
     with open(os.path.join(out_dir, RECORD), "a", encoding="utf-8") as f:
         f.write(json.dumps(verdict) + "\n")
@@ -320,23 +594,53 @@ def record(out_dir, verdict):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=("judge",))
-    ap.add_argument("frame", help="a frame taken as the config says (the whole sensor, downscaled)")
+    ap.add_argument("action", choices=("judge", "look", "reference"))
+    ap.add_argument("target", help="judge: a frame taken as the config says (the whole sensor, downscaled); "
+                                   "look, reference: the printer's host")
     ap.add_argument("--tool", type=int, default=2)
+    ap.add_argument("--state", choices=tuple(STATES), help="reference: which of the pictures to take")
+    ap.add_argument("--force", action="store_true",
+                    help="reference: write it although the present references read the frame as the other state")
+    ap.add_argument("--frames", help="look, reference: where the whole frame is kept "
+                                     "(default <parts>/tool_guard/: never the repo, a whole frame can show the room)")
     ap.add_argument("--config", default=CONFIG)
     a = ap.parse_args(argv)
     cfg = load_config(a.config)
-    if not checked(cfg, a.tool):
-        print(f"T{a.tool} has no entry or no references in {a.config}")
-        return 2
-    frame = cv2.imread(a.frame)
-    if frame is None:
-        print(f"{a.frame} is not an image")
-        return 2
-    state, details = judge_frame(cfg, a.tool, frame)
-    print(json.dumps({"tool": a.tool, "state": state,
-                      "details": {k: [v, round(de, 2), round(dt, 2)] for k, (v, de, dt) in details.items()}}))
-    return 0 if state == "with_tool" else 1
+    if a.action == "judge":
+        if not checked(cfg, a.tool):
+            print(f"T{a.tool} has no entry or no references in {a.config}")
+            return 2
+        frame = cv2.imread(a.target)
+        if frame is None:
+            print(f"{a.target} is not an image")
+            return 2
+        state, details = judge_frame(cfg, a.tool, frame)
+        print(json.dumps({"tool": a.tool, "state": state,
+                          "details": {k: [v, round(de, 2), round(dt, 2)] for k, (v, de, dt) in details.items()}}))
+        return 0 if state == "with_tool" else 1
+    import duet
+    import part
+    frames = a.frames or os.path.join(part.PARTS_DIR, "tool_guard")
+    d = duet.Duet(a.target)
+    d.connect()
+    try:
+        if a.action == "look":
+            v = check_dropoff(d, cfg, a.tool, frames, print)
+            print(json.dumps(v))
+            return 0 if v["state"] in ("in_dock", "on_head") else 1
+        if not a.state:
+            print("reference: say which picture, --state empty (the tool in its dock, the head bare at the tool's "
+                  "park), --state with_tool (the tool on the head at its park) or --state vacant (the tool on the "
+                  "head and the head well away, for a tool whose park is in front of its dock)")
+            return 2
+        try:
+            take_reference(d, cfg, a.tool, a.state, frames_dir=frames, force=a.force)
+        except ValueError as e:
+            print(f"reference: {e}; nothing was written")
+            return 2
+        return 0
+    finally:
+        d.disconnect()
 
 
 if __name__ == "__main__":

@@ -14,6 +14,7 @@ A target may be a path or a bare part name: ``print cube30_m3 --yes`` prints
   python agent.py HOST watch [NAME] [--timelapse [DIR]]  follow a print already running
   python agent.py HOST delete NAME.gcode                 remove a job file from the printer
   python agent.py HOST tool-ok                           after a failed pick-up check, once the machine is put right
+  python agent.py HOST tool-guard                        is the firmware's tool where it says? (T-1 P0 if it is in its dock)
 
 Slicing: a .scad is rendered to STL first (part.py); an STL is sliced with
 the E3D presets in profiles/ (printer, print, filament; --ini replaces them)
@@ -736,6 +737,24 @@ def bed_check(job, skip=False, view=None):
     return r
 
 
+def bed_pose(d):
+    """Send the head to the bed picture's park; why the picture cannot be compared with the reference, or None.
+
+    At the home park the gantry's rail crosses the camera's view of the bed
+    (seen 2026-12-13), and the reference is taken with the head at the back
+    left and the bed at SafeZ (bed.take_reference). The head is sent there;
+    the bed is not moved: one that stands lower than it did for the
+    reference has a tall part on it or was lowered by hand, and is not
+    raised for a picture.
+    """
+    import bed
+    try:
+        pos = bed.to_pose(d, log)
+    except Exception as e:
+        return f"the head could not be sent to the bed picture's park ({type(e).__name__}: {str(e)[:120]})"
+    return bed.pose_differs(pos)
+
+
 PARK_MARGIN = 5.0  # mm of part top below SafeZ that still counts as clear
 
 
@@ -832,10 +851,21 @@ def job_outcome(final, p):
 TOOL_OK = "python agent.py HOST tool-ok"
 
 
+DOCK_FAULT = 2  # global.toolFault: 1 is the job's own (a pick-up not confirmed); 2 is Edwin's (not docked after a job)
+
+
 def tool_fault(d):
-    """Why no print may start after a pick-up that was not confirmed, or None (global.toolFault, set by the job)."""
-    if not (d.model("global", "d99vn") or {}).get(toolchanger.TOOL_FAULT_GLOBAL):
+    """Why no print may start, or None: a pick-up that was not confirmed (global.toolFault, set by the job), or a
+    tool not seen back in its dock after a job (set to DOCK_FAULT by docked_after)."""
+    have = (d.model("global", "d99vn") or {}).get(toolchanger.TOOL_FAULT_GLOBAL)
+    if not have:
         return None
+    if have == DOCK_FAULT:
+        return (f"after the last job its tool was not seen back in its dock by the camera (global."
+                f"{toolchanger.TOOL_FAULT_GLOBAL} is {DOCK_FAULT} on the Duet): it may hang on the head unlocked, "
+                "stand part-way out of its dock, or have fallen. Look at the machine and put the tool in its dock "
+                "by hand. The firmware had no tool selected when the job ended, so nothing needs to be dropped "
+                f"off: send no T-1. Then: {TOOL_OK}")
     return (f"the last pick-up was not confirmed by the camera (global.{toolchanger.TOOL_FAULT_GLOBAL} is set on "
             "the Duet): the tool may be in its dock, on the head or between, and the firmware's idea of it may "
             "be wrong. Look at the machine. If the tool is in its dock, send T-1 P0 (the firmware forgets the tool, "
@@ -851,6 +881,120 @@ def clear_tool_fault(d):
         return
     d.set_global(toolchanger.TOOL_FAULT_GLOBAL, 0)
     log(f"global.{toolchanger.TOOL_FAULT_GLOBAL} = 0 on the Duet: prints may start again")
+
+
+TOOL_GUARD = "python agent.py HOST tool-guard"
+
+
+def dropoff_guard(d, out_dir=None, look=None):
+    """Before anything sends T-1: does the firmware's tool stand where the firmware says? Returns the verdict or None.
+
+    Every job opens with T-1, which runs tfree<n>.g for the tool the
+    firmware believes selected. After a pick-up that missed, or a job
+    cancelled while it printed air, that tool is in its dock: the drop-off
+    then drives the locked coupler pin into it, Y stalls and the tool's
+    locking plate is pushed in, after which pick-ups miss (found on the
+    printer, 2026-12-13). So with a tool selected the corner camera looks
+    first (toolcheck.check_dropoff), and:
+
+      the tool is in its dock    T-1 P0 is sent: the firmware forgets the
+                                 tool, no macro runs, nothing moves
+      it is on the head (seen    nothing is sent: the job's T-1 docks it
+      at its park), or its dock
+      is seen vacant
+      anything else              SystemExit: nothing is sent and no print
+                                 starts until someone has looked
+
+    A tool without reference pictures (T0, the camera) cannot be judged:
+    that is said in capitals and the job's T-1 runs on the firmware's word,
+    as it did before the guard.
+    """
+    import toolcheck
+    n = d.status().get("current_tool")
+    if n in (None, -1):
+        log("drop-off guard: the firmware has no tool selected, so the job's opening T-1 moves nothing")
+        return None
+    cfg = toolcheck.load_config()
+    v = toolcheck.check_dropoff(d, cfg, n, out_dir or ".", log, **({"look": look} if look else {}))
+    where = f"frame {os.path.join(out_dir or '.', v['frame'])}" if v.get("frame") else "no frame kept"
+    if v["state"] == "unchecked":
+        log(f"DROP-OFF NOT GUARDED: the firmware says T{n} is on the head and the camera cannot judge it "
+            f"({v['why']}); the job's opening T-1 runs tfree{n}.g on the firmware's word")
+        return v
+    if v["state"] == "in_dock":
+        log(f"DROP-OFF GUARD: the firmware says T{n} is on the head, but {v['why']}; {where}. A drop-off would "
+            "drive the locked pin into the docked tool. Sending T-1 P0: the firmware forgets the tool, no macro "
+            "runs, nothing moves")
+        d.gcode("T-1 P0")
+        now = d.status().get("current_tool")
+        if now not in (None, -1):
+            raise SystemExit(f"drop-off guard: T-1 P0 was sent and the firmware still says T{now} is selected: "
+                             "not starting; send nothing that drops a tool off until this is understood")
+        log("drop-off guard: the firmware now has no tool selected; the head may have lost its place if a drop-off "
+            "was already driven into the tool, and the job homes before its pick-up")
+        return v
+    if v["state"] in ("on_head", "out_of_dock"):
+        log(f"drop-off guard: {v['why']}; {where}. The job's opening T-1 docks it")
+        return v
+    raise SystemExit(f"drop-off guard: the firmware says T{n} is on the head and the camera cannot confirm where it "
+                     f"is: {v['why']}; {where}. Nothing was sent and no print starts. Look at the machine: if T{n} is "
+                     f"on the head and locked, T-1 docks it; if it is in its dock, send T-1 P0 and never T-1; if it "
+                     f"is neither, put it in its dock by hand and send T-1 P0. Then: {TOOL_GUARD}")
+
+
+def docked_after(d, tool, out_dir=None, look=None):
+    """After a job that completed: is its tool back in its dock? Returns the verdict, or None when nothing was looked at.
+
+    A job ends by dropping its tool off, and until 2026-12-13 nothing
+    looked afterwards: fit_rings_spool_ring completed, and T2 had come off
+    its dock on that last drop-off and fallen. The corner camera now takes
+    one frame once the job and its timelapse have ended
+    (toolcheck.check_dropoff, after_job), and:
+
+      the tool is seen in its dock    said, nothing else
+      it is not                       TOOL NOT IN ITS DOCK in the log, and
+                                      global.toolFault = DOCK_FAULT on the
+                                      Duet: no print starts (tool_fault)
+                                      until the owner has looked and said
+                                      so (agent.py HOST tool-ok)
+      no references, or no frame      DOCK NOT CHECKED in the log; no fault
+
+    Nothing that moves anything is sent, and the look never turns a job
+    that completed into an error of its own: whatever goes wrong in it is
+    said and the job's outcome stands. Globals last until the Duet
+    restarts, so the fault does not outlive a power cycle.
+    """
+    import toolcheck
+    try:
+        n = d.status().get("current_tool")
+        if n not in (None, -1):
+            log(f"dock look: the job ended with T{n} still selected, so nothing was dropped off; the drop-off guard "
+                "looks before the next print")
+            return None
+        v = toolcheck.check_dropoff(d, toolcheck.load_config(), tool, out_dir or ".", log,
+                                    look=look or toolcheck.look, after_job=True)
+    except Exception as e:
+        log(f"DOCK NOT CHECKED after the job: the look itself went wrong ({type(e).__name__}: {str(e)[:160]}). "
+            f"Whether T{tool} is back in its dock is not known")
+        return None
+    where = f"frame {os.path.join(out_dir or '.', v['frame'])}" if v.get("frame") else "no frame kept"
+    if v["state"] in ("unchecked", "no_frame"):
+        log(f"DOCK NOT CHECKED after the job: {v['why']}. Whether T{tool} is back in its dock is not known")
+        return v
+    if v["state"] == "in_dock":
+        log(f"dock look after the job: {v['why']}; {where}")
+        return v
+    log(f"TOOL NOT IN ITS DOCK: the job has ended and the firmware has no tool selected, but the camera does not "
+        f"see T{tool} in its dock: {v['why']}; {where}. It may hang on the head unlocked, stand part-way out of "
+        f"its dock, or have fallen. Nothing that moves anything was sent. Look at the machine before anything "
+        f"moves and put T{tool} in its dock by hand; then: {TOOL_OK}")
+    try:
+        d.set_global(toolchanger.TOOL_FAULT_GLOBAL, DOCK_FAULT)
+        log(f"global.{toolchanger.TOOL_FAULT_GLOBAL} = {DOCK_FAULT} on the Duet: no print starts until {TOOL_OK}")
+    except Exception as e:
+        log(f"could not set global.{toolchanger.TOOL_FAULT_GLOBAL} on the Duet ({e}): the next print is NOT held "
+            "back by this")
+    return v
 
 
 def arm_tool_check(d, tool, summary, timelapse):
@@ -909,13 +1053,23 @@ def print_job(d, path, tool, port, verify, start, timelapse_dir=None, poll=3.0, 
     fault = tool_fault(d)
     if fault:
         raise SystemExit(fault)
+    if start:
+        # before the home (refused with a tool selected) and long before the job's opening T-1
+        dropoff_guard(d, job)
     st = ensure_homed(d) if start else d.status()
     problems = duet.preflight(st, tool)
     if problems:
         raise SystemExit("preflight:\n  " + "\n  ".join(problems))
     log("park check: " + json.dumps(park_check(d, tool, summary["z"][1])))
-    if start:
-        bed_check(job, skip=bed_clear, view=view)
+    if start and not bed_clear:
+        why = bed_pose(d)
+        if why:
+            log(f"bed check: the picture cannot be compared with the empty-bed reference: {why}; continuing "
+                "without it")
+        else:
+            bed_check(job, view=view)
+    elif start:
+        bed_check(job, skip=True, view=view)
     log("mesh: " + json.dumps(mesh_check(d, start)))
     name = os.path.basename(path)
 
@@ -986,7 +1140,14 @@ def print_job(d, path, tool, port, verify, start, timelapse_dir=None, poll=3.0, 
         log(f"heater fault on heater(s) {faults}")
     if outcome != "completed" and final not in ("off", "halted") and at_night():
         heat_off(d, tool)
-    log(f"job {p.get('last_file') or name} {outcome}; printer {final}; link stats {d.stats}")
+    # the job's last act was to drop its tool off: is the tool in its dock? (a job that stopped itself after a
+    # pick-up has the owner looking at the machine already)
+    seen = docked_after(d, tool, job) if outcome == "completed" and not fault else None
+    not_docked = bool(seen) and seen["state"] not in ("in_dock", "unchecked", "no_frame")
+    log(f"job {p.get('last_file') or name} {outcome}{'; TOOL NOT IN ITS DOCK' if not_docked else ''}; "
+        f"printer {final}; link stats {d.stats}")
+    if not_docked:
+        return 2
     return 0 if outcome == "completed" else 1
 
 
@@ -1005,7 +1166,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("host")
     ap.add_argument("action", choices=("status", "link", "home", "upload", "print", "watch", "delete", "frame-dwell",
-                                      "tool-ok"))
+                                      "tool-ok", "tool-guard"))
     ap.add_argument("target", nargs="?", help="G-code file, model (with --slice), or job name; "
                                               "for frame-dwell, milliseconds (none: show it)")
     ap.add_argument("--tool", type=int, default=2)
@@ -1075,6 +1236,9 @@ def main(argv=None):
             return 0
         if a.action == "tool-ok":
             clear_tool_fault(d)
+            return 0
+        if a.action == "tool-guard":
+            dropoff_guard(d, a.job_dir or os.path.join(part.PARTS_DIR, "tool_guard"))
             return 0
         if a.action == "frame-dwell":
             if a.target is None:
